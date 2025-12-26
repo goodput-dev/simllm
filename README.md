@@ -79,10 +79,13 @@ profiles:
         jitter_pct: 35
     tokens:
       input_overhead_tokens: 12
-      out_len_tokens:
+      output_len_tokens:
         dist: negbin
         mean: 260
         dispersion: 0.35
+    streaming:
+      abort_midstream:
+        probability: 0.004
     errors:
       http:
         429: { base_prob: 0.002 }
@@ -118,7 +121,9 @@ observability:
 Bot types shape the request mix and stress different gateway behaviors.
 
 - helpdesk: short answers, fast TTFT
+- analyst: longer reasoning and structured summaries
 - tool_user: tool calls, structured outputs
+- retriever: large context windows and citations
 - summarizer: long prompts and long outputs
 - safety_edge: higher refusal probabilities
 - conversational: multi-turn, high context reuse
@@ -135,9 +140,12 @@ Bot types shape the request mix and stress different gateway behaviors.
 
 ## Roadmap snapshot
 
-- Phase 1: OpenAI-compatible server, profile engine, streaming realism
-- Phase 2: Gateway presets, deterministic CI mode, richer bot types
-- Phase 3: Advanced quality degradation, policy stress tests, profile fitting tools
+- Phase 1: Core realism engine (OpenAI-compatible server, profile engine, streaming)
+- Phase 2: Gateway integration hardening (presets, deterministic CI mode, exporters)
+- Phase 3: Bot types and prompt mixes (built-in bots, multi-turn, tool-call stress)
+- Phase 4: Maximum realism features (partial streams, retry cost models, quality degradation)
+- Phase 5: Profile fitting tools (trace import, regression detection, calibration)
+- Phase 6: Protocol expansion (Anthropic-style messages, multi-provider composition)
 
 See docs/roadmap.md for details.
 

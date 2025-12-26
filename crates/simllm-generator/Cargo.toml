@@ -1,0 +1,15 @@
+[package]
+name = "simllm-generator"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+simllm-core = { workspace = true }
+tokio = { workspace = true }
+async-stream = { workspace = true }
+futures-util = { workspace = true }
+rand = { workspace = true }
+rand_distr = { workspace = true }
+rand_chacha = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }

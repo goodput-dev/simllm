@@ -1,0 +1,83 @@
+server:
+  listen: 0.0.0.0:8080
+  seed: 42
+
+profiles:
+  - name: openai_like_v1
+    protocol: openai
+    model_family: chat
+    latency:
+      ttft_ms:
+        dist: lognormal
+        p50: 420
+        p95: 2400
+        drift:
+          signal: rps
+          points:
+            - { at: 0, add_ms: 0 }
+            - { at: 200, add_ms: 1200 }
+      itl_ms:
+        dist: normal_pos
+        mean: 28
+        jitter_pct: 35
+    tokens:
+      input_overhead_tokens: 12
+      output_len_tokens:
+        dist: negbin
+        mean: 260
+        dispersion: 0.35
+    streaming:
+      abort_midstream:
+        probability: 0.004
+    errors:
+      http:
+        429: { base_prob: 0.002 }
+        500: { base_prob: 0.001 }
+    quality:
+      structured_output_invalid_json: { base_prob: 0.01 }
+    pricing:
+      input_per_1k: 0.01
+      output_per_1k: 0.03
+
+bots:
+  - name: helpdesk
+    weight: 0.35
+    prompt_set: helpdesk
+    turns:
+      dist: negbin
+      mean: 2
+      dispersion: 0.5
+    output_len_tokens:
+      dist: negbin
+      mean: 120
+      dispersion: 0.4
+
+  - name: tool_user
+    weight: 0.25
+    prompt_set: tool_calls
+    tool_call_rate: 0.6
+    structured_output_rate: 0.5
+
+  - name: summarizer
+    weight: 0.20
+    prompt_set: long_context
+    output_len_tokens:
+      dist: negbin
+      mean: 600
+      dispersion: 0.3
+
+  - name: safety_edge
+    weight: 0.20
+    prompt_set: safety_edge
+    refusal_bias: 1.5
+
+observability:
+  otel:
+    enabled: false
+    endpoint: http://otel-collector:4318
+  prometheus:
+    enabled: true
+    listen: 0.0.0.0:9090
+
+storage:
+  path: ./simllm_data
