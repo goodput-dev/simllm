@@ -78,6 +78,10 @@ pub struct GatewayConfig {
     #[serde(default)]
     pub url: Option<String>,
 
+    /// API key for gateway authentication
+    #[serde(default)]
+    pub api_key: Option<String>,
+
     /// Auto-start configuration (for local orchestration)
     #[serde(default)]
     pub auto_start: Option<AutoStartConfig>,

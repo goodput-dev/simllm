@@ -64,8 +64,11 @@ impl Gateway for LiteLLMGateway {
             .map_err(|e| GatewayError::Connection(e.to_string()))?;
 
         let status = response.status();
+        tracing::debug!(status = %status, url = %url, "LiteLLM gateway response received");
+
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();
+            tracing::warn!(status = %status, message = %message, "LiteLLM gateway request failed");
 
             if status.as_u16() == 429 {
                 return Err(GatewayError::RateLimited);
@@ -80,14 +83,20 @@ impl Gateway for LiteLLMGateway {
         let body: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| GatewayError::Parse(e.to_string()))?;
+            .map_err(|e| {
+                tracing::warn!(error = %e, "Failed to parse LiteLLM response JSON");
+                GatewayError::Parse(e.to_string())
+            })?;
 
         let content = body["choices"][0]["message"]["content"]
             .as_str()
-            .unwrap_or("")
-            .to_string();
+            .map(String::from)
+            .unwrap_or_else(|| {
+                tracing::warn!(body = %body, "No content in LiteLLM response choices");
+                String::new()
+            });
 
-        let model_used = body["model"].as_str().unwrap_or("").to_string();
+        let model_used = body["model"].as_str().unwrap_or("unknown").to_string();
 
         let finish_reason = body["choices"][0]["finish_reason"]
             .as_str()
@@ -120,6 +129,8 @@ impl Gateway for LiteLLMGateway {
         let url = format!("{}/v1/chat/completions", self.base_url);
         let started_at = Instant::now();
 
+        tracing::debug!(model = %request.model, url = %url, "Starting LiteLLM streaming request");
+
         let mut req = self
             .client
             .post(&url)
@@ -133,9 +144,14 @@ impl Gateway for LiteLLMGateway {
         let response = req
             .send()
             .await
-            .map_err(|e| GatewayError::Connection(e.to_string()))?;
+            .map_err(|e| {
+                tracing::warn!(error = %e, "Connection error in LiteLLM streaming request");
+                GatewayError::Connection(e.to_string())
+            })?;
 
         let status = response.status();
+        tracing::debug!(status = %status, "LiteLLM streaming response status");
+
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();
 
@@ -278,6 +294,7 @@ where
                 for line in event.lines() {
                     if let Some(data) = line.strip_prefix("data: ") {
                         if data == "[DONE]" {
+                            tracing::trace!("LiteLLM SSE stream complete - received [DONE]");
                             yield Ok(StreamChunk {
                                 content: None,
                                 is_first: false,
@@ -288,25 +305,44 @@ where
                         }
 
                         // Parse JSON
-                        if let Ok(json) = serde_json::from_str::<serde_json::Value>(data) {
-                            let content = json["choices"][0]["delta"]["content"]
-                                .as_str()
-                                .map(String::from);
+                        match serde_json::from_str::<serde_json::Value>(data) {
+                            Ok(json) => {
+                                let content = json["choices"][0]["delta"]["content"]
+                                    .as_str()
+                                    .map(String::from);
 
-                            let finish_reason = json["choices"][0]["finish_reason"]
-                                .as_str()
-                                .map(String::from);
+                                let finish_reason = json["choices"][0]["finish_reason"]
+                                    .as_str()
+                                    .map(String::from);
 
-                            let is_final = finish_reason.is_some();
+                                let is_final = finish_reason.is_some();
 
-                            yield Ok(StreamChunk {
-                                content,
-                                is_first,
-                                is_final,
-                                finish_reason,
-                            });
+                                if content.is_some() {
+                                    tracing::trace!(
+                                        content_len = content.as_ref().map(|c| c.len()).unwrap_or(0),
+                                        is_first,
+                                        "LiteLLM SSE chunk received"
+                                    );
+                                }
 
-                            is_first = false;
+                                yield Ok(StreamChunk {
+                                    content,
+                                    is_first,
+                                    is_final,
+                                    finish_reason,
+                                });
+
+                                is_first = false;
+                            }
+                            Err(e) => {
+                                let preview = if data.len() > 100 { &data[..100] } else { data };
+                                tracing::warn!(
+                                    error = %e,
+                                    data_preview = %preview,
+                                    "LiteLLM SSE JSON parse failed - skipping chunk"
+                                );
+                                // Continue processing other chunks
+                            }
                         }
                     }
                 }

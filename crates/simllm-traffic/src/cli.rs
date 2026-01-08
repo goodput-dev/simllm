@@ -274,16 +274,29 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
 
     // Print final stats
     let metrics = collector.get_response_metrics();
+
+    // Helper to format latency values (NaN means no data)
+    let fmt_latency = |ms: f64| -> String {
+        if ms.is_nan() {
+            "--".to_string()
+        } else {
+            format!("{:.0}ms", ms)
+        }
+    };
+
     println!("\n=== Final Results ===");
     println!("Total Requests: {}", metrics.request_count);
     println!("Successful: {} ({:.1}%)", metrics.success_count,
         (metrics.success_count as f64 / metrics.request_count.max(1) as f64) * 100.0);
     println!("Errors: {}", metrics.error_count);
     println!("Average RPS: {:.1}", metrics.rps);
-    println!("Latency p50: {:.0}ms, p95: {:.0}ms, p99: {:.0}ms",
-        metrics.latency_p50_ms, metrics.latency_p95_ms, metrics.latency_p99_ms);
-    println!("TTFT p50: {:.0}ms, p95: {:.0}ms",
-        metrics.ttft_p50_ms, metrics.ttft_p95_ms);
+    println!("Latency p50: {}, p95: {}, p99: {}",
+        fmt_latency(metrics.latency_p50_ms),
+        fmt_latency(metrics.latency_p95_ms),
+        fmt_latency(metrics.latency_p99_ms));
+    println!("TTFT p50: {}, p95: {}",
+        fmt_latency(metrics.ttft_p50_ms),
+        fmt_latency(metrics.ttft_p95_ms));
 
     Ok(())
 }

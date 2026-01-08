@@ -2,7 +2,7 @@
 
 use hdrhistogram::Histogram;
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -38,6 +38,9 @@ pub struct MetricsCollector {
     /// RPS samples
     rps_samples: RwLock<Vec<(Instant, u64)>>,
 
+    /// Recent request times for rolling window RPS
+    recent_request_times: RwLock<VecDeque<Instant>>,
+
     /// Process monitor
     process_monitor: RwLock<ProcessMonitor>,
 
@@ -66,6 +69,7 @@ impl MetricsCollector {
             errors_by_model: RwLock::new(HashMap::new()),
             requests_by_model: RwLock::new(HashMap::new()),
             rps_samples: RwLock::new(Vec::new()),
+            recent_request_times: RwLock::new(VecDeque::with_capacity(1000)),
             process_monitor: RwLock::new(ProcessMonitor::new()),
             latest_process_metrics: RwLock::new(None),
             start_time: Instant::now(),
@@ -79,7 +83,20 @@ impl MetricsCollector {
 
     /// Record a request result
     pub fn record(&self, result: &RequestResult) {
+        let now = Instant::now();
+
         *self.request_count.write() += 1;
+
+        // Track recent request times for rolling window RPS
+        {
+            let mut recent = self.recent_request_times.write();
+            recent.push_back(now);
+            // Keep only last 60 seconds of data
+            let cutoff = now - Duration::from_secs(60);
+            while recent.front().map(|t| *t < cutoff).unwrap_or(false) {
+                recent.pop_front();
+            }
+        }
 
         // Track by model
         *self
@@ -93,16 +110,35 @@ impl MetricsCollector {
 
             // Record latency
             let latency_us = (result.total_latency_ms * 1000.0) as u64;
-            let _ = self.latency_hist.write().record(latency_us.max(1));
+            if let Err(e) = self.latency_hist.write().record(latency_us.max(1)) {
+                tracing::warn!(
+                    error = %e,
+                    latency_us,
+                    "Failed to record latency - value out of histogram range"
+                );
+            }
 
             // Record TTFT
             if let Some(ttft) = result.ttft_ms {
                 let ttft_us = (ttft * 1000.0) as u64;
-                let _ = self.ttft_hist.write().record(ttft_us.max(1));
+                if let Err(e) = self.ttft_hist.write().record(ttft_us.max(1)) {
+                    tracing::warn!(
+                        error = %e,
+                        ttft_us,
+                        "Failed to record TTFT - value out of histogram range"
+                    );
+                }
             }
 
             // Record tokens
             *self.token_count.write() += result.tokens_received as u64;
+
+            tracing::trace!(
+                latency_ms = result.total_latency_ms,
+                tokens = result.tokens_received,
+                model = %result.model,
+                "Recorded successful request"
+            );
         } else {
             *self.error_count.write() += 1;
 
@@ -117,10 +153,16 @@ impl MetricsCollector {
                 .write()
                 .entry(result.model.clone())
                 .or_insert(0) += 1;
+
+            tracing::debug!(
+                error = ?result.error,
+                status_code = ?result.status_code,
+                model = %result.model,
+                "Recorded failed request"
+            );
         }
 
         // Update RPS samples
-        let now = Instant::now();
         let count = *self.request_count.read();
         self.rps_samples.write().push((now, count));
 
@@ -143,26 +185,44 @@ impl MetricsCollector {
         let latency_hist = self.latency_hist.read();
         let ttft_hist = self.ttft_hist.read();
 
-        let latency_p50 = latency_hist.value_at_quantile(0.50) as f64 / 1000.0;
-        let latency_p95 = latency_hist.value_at_quantile(0.95) as f64 / 1000.0;
-        let latency_p99 = latency_hist.value_at_quantile(0.99) as f64 / 1000.0;
+        // Check if histograms have data before getting percentiles
+        // HDR histogram returns 0 for empty histograms which is misleading
+        let (latency_p50, latency_p95, latency_p99) = if latency_hist.len() > 0 {
+            (
+                latency_hist.value_at_quantile(0.50) as f64 / 1000.0,
+                latency_hist.value_at_quantile(0.95) as f64 / 1000.0,
+                latency_hist.value_at_quantile(0.99) as f64 / 1000.0,
+            )
+        } else {
+            (f64::NAN, f64::NAN, f64::NAN)
+        };
 
-        let ttft_p50 = ttft_hist.value_at_quantile(0.50) as f64 / 1000.0;
-        let ttft_p95 = ttft_hist.value_at_quantile(0.95) as f64 / 1000.0;
+        let (ttft_p50, ttft_p95) = if ttft_hist.len() > 0 {
+            (
+                ttft_hist.value_at_quantile(0.50) as f64 / 1000.0,
+                ttft_hist.value_at_quantile(0.95) as f64 / 1000.0,
+            )
+        } else {
+            (f64::NAN, f64::NAN)
+        };
 
         let request_count = *self.request_count.read();
         let success_count = *self.success_count.read();
         let error_count = *self.error_count.read();
         let token_count = *self.token_count.read();
 
-        // Calculate RPS
-        let elapsed = self.start_time.elapsed().as_secs_f64();
-        let rps = if elapsed > 0.0 {
-            request_count as f64 / elapsed
-        } else {
-            0.0
+        // Calculate rolling window RPS (last 10 seconds)
+        let window_secs = 10.0;
+        let now = Instant::now();
+        let cutoff = now - Duration::from_secs_f64(window_secs);
+        let recent_count = {
+            let recent = self.recent_request_times.read();
+            recent.iter().filter(|t| **t > cutoff).count()
         };
+        let rps = recent_count as f64 / window_secs;
 
+        // Calculate tokens per second using rolling window too
+        let elapsed = self.start_time.elapsed().as_secs_f64();
         let tokens_per_second = if elapsed > 0.0 {
             token_count as f64 / elapsed
         } else {
@@ -215,6 +275,7 @@ impl MetricsCollector {
         self.errors_by_model.write().clear();
         self.requests_by_model.write().clear();
         self.rps_samples.write().clear();
+        self.recent_request_times.write().clear();
     }
 }
 

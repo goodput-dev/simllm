@@ -108,7 +108,22 @@ impl TrafficWorker {
             let result = self.send_request(&prompt, &model).await;
 
             // Record the result
-            let _ = self.result_tx.send(result.clone()).await;
+            tracing::debug!(
+                worker_id = self.id,
+                success = result.success,
+                latency_ms = result.total_latency_ms,
+                tokens = result.tokens_received,
+                model = %result.model,
+                "Request completed"
+            );
+
+            if let Err(e) = self.result_tx.send(result.clone()).await {
+                tracing::error!(
+                    worker_id = self.id,
+                    error = %e,
+                    "Failed to send result to collector - channel closed?"
+                );
+            }
 
             // Update session if successful
             if result.success {
@@ -202,6 +217,13 @@ impl TrafficWorker {
         let request_id = uuid::Uuid::new_v4().to_string();
         let start = Instant::now();
 
+        tracing::debug!(
+            worker_id = self.id,
+            model = %model,
+            category = %prompt.category,
+            "Sending request"
+        );
+
         // Build messages including session context
         let mut messages = Vec::new();
         if let Some(ref session) = self.session {
@@ -220,6 +242,7 @@ impl TrafficWorker {
             Ok(mut response) => {
                 let mut ttft_ms: Option<f64> = None;
                 let mut tokens_received: u32 = 0;
+                let mut total_content_len: usize = 0;
                 let mut error: Option<String> = None;
 
                 // Process stream
@@ -228,10 +251,18 @@ impl TrafficWorker {
                         Ok(chunk) => {
                             if chunk.is_first && ttft_ms.is_none() {
                                 ttft_ms = Some(response.started_at.elapsed().as_secs_f64() * 1000.0);
+                                tracing::trace!(
+                                    worker_id = self.id,
+                                    ttft_ms = ttft_ms,
+                                    "First token received"
+                                );
                             }
 
-                            if chunk.content.is_some() {
-                                tokens_received += 1;
+                            // Estimate tokens from content length (~4 chars per token)
+                            if let Some(ref content) = chunk.content {
+                                total_content_len += content.len();
+                                let estimated_tokens = (content.len() as u32 / 4).max(1);
+                                tokens_received += estimated_tokens;
                             }
 
                             if chunk.is_final {
@@ -239,6 +270,11 @@ impl TrafficWorker {
                             }
                         }
                         Err(e) => {
+                            tracing::warn!(
+                                worker_id = self.id,
+                                error = %e,
+                                "Stream error during request"
+                            );
                             error = Some(e.to_string());
                             break;
                         }
@@ -246,6 +282,14 @@ impl TrafficWorker {
                 }
 
                 let total_latency_ms = start.elapsed().as_secs_f64() * 1000.0;
+
+                tracing::trace!(
+                    worker_id = self.id,
+                    total_content_len,
+                    tokens_received,
+                    total_latency_ms,
+                    "Stream completed"
+                );
 
                 RequestResult {
                     request_id,
