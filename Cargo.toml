@@ -72,3 +72,4 @@ simllm-generator = { path = "crates/simllm-generator" }
 simllm-server = { path = "crates/simllm-server" }
 simllm-telemetry = { path = "crates/simllm-telemetry" }
 simllm-bench = { path = "crates/simllm-bench" }
+simllm-traffic = { path = "crates/simllm-traffic" }

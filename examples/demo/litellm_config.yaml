@@ -1,0 +1,89 @@
+# LiteLLM Proxy Configuration for SimLLM Demo
+# Routes requests to SimLLM backend with different model configurations
+
+model_list:
+  # GPT-4 routing
+  - model_name: "gpt-4"
+    litellm_params:
+      model: "openai/gpt-4"
+      api_base: "http://localhost:8080/v1"
+      api_key: "sk-simllm-demo"  # SimLLM doesn't require real key
+    model_info:
+      max_tokens: 8192
+      input_cost_per_token: 0.00003
+      output_cost_per_token: 0.00006
+
+  # GPT-4o-mini routing
+  - model_name: "gpt-4o-mini"
+    litellm_params:
+      model: "openai/gpt-4o-mini"
+      api_base: "http://localhost:8080/v1"
+      api_key: "sk-simllm-demo"
+    model_info:
+      max_tokens: 16384
+      input_cost_per_token: 0.00000015
+      output_cost_per_token: 0.0000006
+
+  # Claude-3 Sonnet routing
+  - model_name: "claude-3-sonnet"
+    litellm_params:
+      model: "openai/claude-3-sonnet"  # Using OpenAI-compatible endpoint
+      api_base: "http://localhost:8080/v1"
+      api_key: "sk-simllm-demo"
+    model_info:
+      max_tokens: 4096
+      input_cost_per_token: 0.000003
+      output_cost_per_token: 0.000015
+
+  # Error-prone model for fallback testing
+  - model_name: "error-prone"
+    litellm_params:
+      model: "openai/error-prone"
+      api_base: "http://localhost:8080/v1"
+      api_key: "sk-simllm-demo"
+
+  # High-load model for stress testing
+  - model_name: "high-load"
+    litellm_params:
+      model: "openai/high-load"
+      api_base: "http://localhost:8080/v1"
+      api_key: "sk-simllm-demo"
+
+# Router settings
+router_settings:
+  # Routing strategy
+  routing_strategy: "simple-shuffle"  # Options: simple-shuffle, least-busy, latency-based-routing
+
+  # Number of retries
+  num_retries: 2
+
+  # Timeout settings (seconds)
+  timeout: 120
+
+  # Fallback models (new format: model -> [fallbacks])
+  fallbacks:
+    - gpt-4: ["gpt-4o-mini", "claude-3-sonnet"]
+    - error-prone: ["gpt-4o-mini"]
+
+# General settings
+general_settings:
+  # Master key for admin operations (optional)
+  master_key: "sk-litellm-master-key"
+
+  # Database for request logging (optional, using in-memory)
+  database_url: null
+
+  # Enable request/response logging
+  store_model_in_db: false
+
+# Litellm settings
+litellm_settings:
+  # Drop unsupported params
+  drop_params: true
+
+  # Set callbacks (optional)
+  success_callback: []
+  failure_callback: []
+
+# Environment variables (passed to LiteLLM)
+environment_variables: {}

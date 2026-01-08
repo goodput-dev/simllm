@@ -1,0 +1,245 @@
+//! Metrics collector for aggregating request results.
+
+use hdrhistogram::Histogram;
+use parking_lot::RwLock;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+
+use super::{GatewayResponseMetrics, ProcessMetrics, ProcessMonitor};
+use crate::engine::RequestResult;
+
+/// Metrics collector
+pub struct MetricsCollector {
+    /// Latency histogram (microseconds)
+    latency_hist: RwLock<Histogram<u64>>,
+
+    /// TTFT histogram (microseconds)
+    ttft_hist: RwLock<Histogram<u64>>,
+
+    /// Request counts
+    request_count: RwLock<u64>,
+    success_count: RwLock<u64>,
+    error_count: RwLock<u64>,
+
+    /// Token count
+    token_count: RwLock<u64>,
+
+    /// Errors by status code
+    errors_by_code: RwLock<HashMap<u16, u64>>,
+
+    /// Errors by model
+    errors_by_model: RwLock<HashMap<String, u64>>,
+
+    /// Requests by model
+    requests_by_model: RwLock<HashMap<String, u64>>,
+
+    /// RPS samples
+    rps_samples: RwLock<Vec<(Instant, u64)>>,
+
+    /// Process monitor
+    process_monitor: RwLock<ProcessMonitor>,
+
+    /// Latest process metrics
+    latest_process_metrics: RwLock<Option<ProcessMetrics>>,
+
+    /// Start time
+    start_time: Instant,
+}
+
+impl MetricsCollector {
+    /// Create a new metrics collector
+    pub fn new() -> Self {
+        Self {
+            latency_hist: RwLock::new(
+                Histogram::new_with_bounds(1, 60_000_000, 3).unwrap(), // 1us to 60s
+            ),
+            ttft_hist: RwLock::new(
+                Histogram::new_with_bounds(1, 60_000_000, 3).unwrap(),
+            ),
+            request_count: RwLock::new(0),
+            success_count: RwLock::new(0),
+            error_count: RwLock::new(0),
+            token_count: RwLock::new(0),
+            errors_by_code: RwLock::new(HashMap::new()),
+            errors_by_model: RwLock::new(HashMap::new()),
+            requests_by_model: RwLock::new(HashMap::new()),
+            rps_samples: RwLock::new(Vec::new()),
+            process_monitor: RwLock::new(ProcessMonitor::new()),
+            latest_process_metrics: RwLock::new(None),
+            start_time: Instant::now(),
+        }
+    }
+
+    /// Set the gateway process PID for monitoring
+    pub fn set_gateway_pid(&self, pid: u32) {
+        self.process_monitor.write().set_pid(pid);
+    }
+
+    /// Record a request result
+    pub fn record(&self, result: &RequestResult) {
+        *self.request_count.write() += 1;
+
+        // Track by model
+        *self
+            .requests_by_model
+            .write()
+            .entry(result.model.clone())
+            .or_insert(0) += 1;
+
+        if result.success {
+            *self.success_count.write() += 1;
+
+            // Record latency
+            let latency_us = (result.total_latency_ms * 1000.0) as u64;
+            let _ = self.latency_hist.write().record(latency_us.max(1));
+
+            // Record TTFT
+            if let Some(ttft) = result.ttft_ms {
+                let ttft_us = (ttft * 1000.0) as u64;
+                let _ = self.ttft_hist.write().record(ttft_us.max(1));
+            }
+
+            // Record tokens
+            *self.token_count.write() += result.tokens_received as u64;
+        } else {
+            *self.error_count.write() += 1;
+
+            // Track error by code
+            if let Some(code) = result.status_code {
+                *self.errors_by_code.write().entry(code).or_insert(0) += 1;
+            }
+
+            // Track error by model
+            *self
+                .errors_by_model
+                .write()
+                .entry(result.model.clone())
+                .or_insert(0) += 1;
+        }
+
+        // Update RPS samples
+        let now = Instant::now();
+        let count = *self.request_count.read();
+        self.rps_samples.write().push((now, count));
+
+        // Clean old samples (keep last 60 seconds)
+        let cutoff = now - Duration::from_secs(60);
+        self.rps_samples
+            .write()
+            .retain(|(t, _)| *t > cutoff);
+    }
+
+    /// Update process metrics
+    pub fn update_process_metrics(&self) {
+        if let Some(metrics) = self.process_monitor.write().collect() {
+            *self.latest_process_metrics.write() = Some(metrics);
+        }
+    }
+
+    /// Get aggregated gateway response metrics
+    pub fn get_response_metrics(&self) -> GatewayResponseMetrics {
+        let latency_hist = self.latency_hist.read();
+        let ttft_hist = self.ttft_hist.read();
+
+        let latency_p50 = latency_hist.value_at_quantile(0.50) as f64 / 1000.0;
+        let latency_p95 = latency_hist.value_at_quantile(0.95) as f64 / 1000.0;
+        let latency_p99 = latency_hist.value_at_quantile(0.99) as f64 / 1000.0;
+
+        let ttft_p50 = ttft_hist.value_at_quantile(0.50) as f64 / 1000.0;
+        let ttft_p95 = ttft_hist.value_at_quantile(0.95) as f64 / 1000.0;
+
+        let request_count = *self.request_count.read();
+        let success_count = *self.success_count.read();
+        let error_count = *self.error_count.read();
+        let token_count = *self.token_count.read();
+
+        // Calculate RPS
+        let elapsed = self.start_time.elapsed().as_secs_f64();
+        let rps = if elapsed > 0.0 {
+            request_count as f64 / elapsed
+        } else {
+            0.0
+        };
+
+        let tokens_per_second = if elapsed > 0.0 {
+            token_count as f64 / elapsed
+        } else {
+            0.0
+        };
+
+        GatewayResponseMetrics {
+            request_count,
+            success_count,
+            error_count,
+            latency_p50_ms: latency_p50,
+            latency_p95_ms: latency_p95,
+            latency_p99_ms: latency_p99,
+            ttft_p50_ms: ttft_p50,
+            ttft_p95_ms: ttft_p95,
+            rps,
+            tokens_per_second,
+        }
+    }
+
+    /// Get latest process metrics
+    pub fn get_process_metrics(&self) -> Option<ProcessMetrics> {
+        self.latest_process_metrics.read().clone()
+    }
+
+    /// Get errors by status code
+    pub fn get_errors_by_code(&self) -> HashMap<u16, u64> {
+        self.errors_by_code.read().clone()
+    }
+
+    /// Get requests by model
+    pub fn get_requests_by_model(&self) -> HashMap<String, u64> {
+        self.requests_by_model.read().clone()
+    }
+
+    /// Get elapsed time
+    pub fn elapsed(&self) -> Duration {
+        self.start_time.elapsed()
+    }
+
+    /// Reset all metrics
+    pub fn reset(&self) {
+        self.latency_hist.write().reset();
+        self.ttft_hist.write().reset();
+        *self.request_count.write() = 0;
+        *self.success_count.write() = 0;
+        *self.error_count.write() = 0;
+        *self.token_count.write() = 0;
+        self.errors_by_code.write().clear();
+        self.errors_by_model.write().clear();
+        self.requests_by_model.write().clear();
+        self.rps_samples.write().clear();
+    }
+}
+
+impl Default for MetricsCollector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Run the metrics collection loop
+pub async fn run_collection_loop(
+    collector: Arc<MetricsCollector>,
+    mut result_rx: mpsc::Receiver<RequestResult>,
+    interval: Duration,
+) {
+    let mut process_interval = tokio::time::interval(interval);
+
+    loop {
+        tokio::select! {
+            Some(result) = result_rx.recv() => {
+                collector.record(&result);
+            }
+            _ = process_interval.tick() => {
+                collector.update_process_metrics();
+            }
+        }
+    }
+}

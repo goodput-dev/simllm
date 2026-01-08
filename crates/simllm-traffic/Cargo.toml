@@ -1,0 +1,56 @@
+[package]
+name = "simllm-traffic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Realistic LLM traffic generation for SimLLM demos"
+
+[dependencies]
+# Internal
+simllm-core.workspace = true
+
+# HTTP client
+reqwest = { version = "0.12", features = ["json", "stream"] }
+
+# Async
+tokio.workspace = true
+futures-util.workspace = true
+async-trait = "0.1"
+async-stream.workspace = true
+tokio-stream.workspace = true
+
+# Config
+serde.workspace = true
+serde_yaml.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+
+# Utilities
+rand.workspace = true
+rand_chacha.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+humantime = "2.1"
+parking_lot.workspace = true
+bytes = "1"
+
+# TUI dashboard
+ratatui = "0.29"
+crossterm = "0.28"
+
+# Process monitoring
+procfs = "0.17"
+
+# Metrics export
+metrics.workspace = true
+metrics-exporter-prometheus.workspace = true
+
+# Histograms for latency tracking
+hdrhistogram = "7.5"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
