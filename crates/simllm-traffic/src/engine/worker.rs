@@ -9,6 +9,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::config::ModelSelectionConfig;
 use crate::gateway::{ChatRequest, Gateway, GatewayError, StreamChunk};
+use crate::monitor::MetricsCollector;
 use crate::prompt::{PromptRegistry, ResolvedPrompt};
 use crate::user::{ChatMessage, PersonaConfig, ThinkTimeConfig, UserSession};
 
@@ -58,6 +59,7 @@ pub struct TrafficWorker {
     model_config: ModelSelectionConfig,
     result_tx: mpsc::Sender<RequestResult>,
     shutdown_rx: watch::Receiver<bool>,
+    collector: Arc<MetricsCollector>,
     rng: ChaCha8Rng,
     session: Option<UserSession>,
 }
@@ -73,6 +75,7 @@ impl TrafficWorker {
         model_config: ModelSelectionConfig,
         result_tx: mpsc::Sender<RequestResult>,
         shutdown_rx: watch::Receiver<bool>,
+        collector: Arc<MetricsCollector>,
     ) -> Self {
         Self {
             id,
@@ -82,6 +85,7 @@ impl TrafficWorker {
             model_config,
             result_tx,
             shutdown_rx,
+            collector,
             rng: ChaCha8Rng::seed_from_u64(seed),
             session: None,
         }
@@ -104,8 +108,10 @@ impl TrafficWorker {
             // Select a model
             let model = self.select_model();
 
-            // Build and send the request
+            // Build and send the request (track in-flight)
+            self.collector.request_started();
             let result = self.send_request(&prompt, &model).await;
+            self.collector.request_finished();
 
             // Record the result
             tracing::debug!(

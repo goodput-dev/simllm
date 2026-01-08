@@ -3,6 +3,7 @@
 use hdrhistogram::Histogram;
 use parking_lot::RwLock;
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -47,6 +48,9 @@ pub struct MetricsCollector {
     /// Latest process metrics
     latest_process_metrics: RwLock<Option<ProcessMetrics>>,
 
+    /// In-flight requests (currently being processed)
+    in_flight: AtomicU64,
+
     /// Start time
     start_time: Instant,
 }
@@ -72,6 +76,7 @@ impl MetricsCollector {
             recent_request_times: RwLock::new(VecDeque::with_capacity(1000)),
             process_monitor: RwLock::new(ProcessMonitor::new()),
             latest_process_metrics: RwLock::new(None),
+            in_flight: AtomicU64::new(0),
             start_time: Instant::now(),
         }
     }
@@ -258,6 +263,26 @@ impl MetricsCollector {
         self.requests_by_model.read().clone()
     }
 
+    /// Get errors by model
+    pub fn get_errors_by_model(&self) -> HashMap<String, u64> {
+        self.errors_by_model.read().clone()
+    }
+
+    /// Mark a request as started (in-flight)
+    pub fn request_started(&self) {
+        self.in_flight.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Mark a request as finished (no longer in-flight)
+    pub fn request_finished(&self) {
+        self.in_flight.fetch_sub(1, Ordering::Relaxed);
+    }
+
+    /// Get current in-flight request count
+    pub fn get_in_flight(&self) -> u64 {
+        self.in_flight.load(Ordering::Relaxed)
+    }
+
     /// Get elapsed time
     pub fn elapsed(&self) -> Duration {
         self.start_time.elapsed()
@@ -276,6 +301,7 @@ impl MetricsCollector {
         self.requests_by_model.write().clear();
         self.rps_samples.write().clear();
         self.recent_request_times.write().clear();
+        self.in_flight.store(0, Ordering::Relaxed);
     }
 }
 
