@@ -63,6 +63,7 @@ anyhow = "1.0"
 uuid = { version = "1.17", features = ["v4"] }
 parking_lot = "0.12"
 arc-swap = "1.7"
+mimalloc = "0.1"
 
 # Internal crates
 simllm-core = { path = "crates/simllm-core" }
@@ -73,3 +74,5 @@ simllm-server = { path = "crates/simllm-server" }
 simllm-telemetry = { path = "crates/simllm-telemetry" }
 simllm-bench = { path = "crates/simllm-bench" }
 simllm-traffic = { path = "crates/simllm-traffic" }
+simllm-fitter = { path = "crates/simllm-fitter" }
+simllm-proxy = { path = "crates/simllm-proxy" }
