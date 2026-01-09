@@ -11,6 +11,9 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 VENV_DIR="${PROJECT_ROOT}/.venv-demo"
 EXAMPLES_DIR="${PROJECT_ROOT}/examples/demo"
 
+# Default options
+FAST_LITELLM=false
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -74,6 +77,14 @@ setup_venv() {
 
     info "LiteLLM installed successfully."
 
+    # Install fast-litellm if requested
+    if [ "$FAST_LITELLM" = true ]; then
+        info "Installing fast-litellm and gunicorn..."
+        pip install fast-litellm gunicorn uvicorn -q
+        FAST_LITELLM_VERSION=$(python -c "from importlib.metadata import version; print(version('fast-litellm'))")
+        info "fast-litellm version: ${FAST_LITELLM_VERSION}"
+    fi
+
     # Verify installation
     LITELLM_VERSION=$(python -c "from importlib.metadata import version; print(version('litellm'))")
     info "LiteLLM version: ${LITELLM_VERSION}"
@@ -125,8 +136,33 @@ print_summary() {
     echo ""
 }
 
+# Parse arguments
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --fast-litellm)
+                FAST_LITELLM=true
+                shift
+                ;;
+            -h|--help)
+                echo "Usage: $0 [OPTIONS]"
+                echo ""
+                echo "Options:"
+                echo "  --fast-litellm    Install fast-litellm for improved performance"
+                echo "  -h, --help        Show this help message"
+                exit 0
+                ;;
+            *)
+                error "Unknown option: $1"
+                ;;
+        esac
+    done
+}
+
 # Main
 main() {
+    parse_args "$@"
+
     echo ""
     echo "=========================================="
     echo "SimLLM Demo Setup"
