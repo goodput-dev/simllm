@@ -1,0 +1,104 @@
+# SimLLM Traffic Generator Configuration - Routing Stress Test
+#
+# High-load configuration designed to stress test LiteLLM routing:
+# - 30 concurrent users (vs 12 in default config)
+# - 0.5-1 second think times (vs 3-60 seconds)
+# - Expected RPS: ~10-15 (vs 0.3)
+# - Will trigger rate limiting and routing decisions
+#
+# Usage:
+#   ./scripts/run-demo.sh --tui --scenario routing-stress \
+#       --traffic-config examples/demo/traffic-stress.yaml
+
+# Random seed for reproducibility
+seed: 42
+
+# Gateway configuration
+gateway:
+  gateway_type: litellm
+  url: "http://localhost:4000"
+  api_key: "sk-litellm-master-key"
+
+# High-frequency personas for stress testing
+personas:
+  # Rapid-fire requester - minimal think time
+  - name: stress_tester
+    weight: 0.7
+    concurrent_users: 20
+    behavior:
+      think_time:
+        type: fixed
+        seconds: 1.0
+      abandon_rate: 0.0
+      retry:
+        max_retries: 0
+        backoff_base_ms: 100
+    prompt_categories:
+      - coding
+      - qa
+    session:
+      turns:
+        dist: negbin
+        mean: 2
+        dispersion: 0.8
+      maintain_context: false
+
+  # Burst requester - very short think time
+  - name: burst_tester
+    weight: 0.3
+    concurrent_users: 10
+    behavior:
+      think_time:
+        type: fixed
+        seconds: 0.5
+      abandon_rate: 0.0
+      retry:
+        max_retries: 0
+        backoff_base_ms: 100
+    prompt_categories:
+      - qa
+    session:
+      turns:
+        dist: negbin
+        mean: 1
+        dispersion: 1.0
+      maintain_context: false
+
+# Prompt configuration
+prompts:
+  use_builtins: true
+  custom_files: []
+
+# Model selection - focus on gpt-4 to stress its 3 deployments
+model_selection:
+  models:
+    - name: "gpt-4"
+      weight: 0.6
+    - name: "gpt-4o-mini"
+      weight: 0.3
+    - name: "claude-3-sonnet"
+      weight: 0.1
+
+  strategy:
+    type: weighted
+
+# Scenario configuration
+scenario:
+  name: routing-stress
+  duration: 5m
+  warmup: 10s
+  phases: []
+
+# Monitoring configuration
+monitoring:
+  process_metrics:
+    enabled: true
+    interval_secs: 1
+
+  prometheus:
+    enabled: true
+    port: 9091
+
+  tui:
+    enabled: false
+    refresh_ms: 100
