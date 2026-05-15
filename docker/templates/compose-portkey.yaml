@@ -1,0 +1,23 @@
+# Portkey Gateway Overlay for SimLLM Bench
+# Extends compose-base.yaml
+
+services:
+  gateway:
+    image: portkeyai/gateway:latest
+    container_name: simllm-bench-portkey
+    ports:
+      - "${GATEWAY_PORT:-8787}:8787"
+    environment:
+      - PORTKEY_LOG_LEVEL=info
+    depends_on:
+      simllm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8787/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    networks:
+      - bench-net
+    restart: unless-stopped

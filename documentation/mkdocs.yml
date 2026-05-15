@@ -1,0 +1,126 @@
+site_name: SimLLM Documentation
+site_description: Synthetic LLM provider for gateway testing
+site_url: https://simllm.dev/
+repo_url: https://github.com/example/simllm
+repo_name: simllm
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+  icon:
+    repo: fontawesome/brands/github
+
+plugins:
+  - search
+  - tags
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+  - attr_list
+  - md_in_html
+  - def_list
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - toc:
+      permalink: true
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/example/simllm
+
+nav:
+  - Home: index.md
+  - Getting Started:
+    - getting-started/index.md
+    - Installation: getting-started/installation.md
+    - Quick Start: getting-started/quickstart.md
+    - First Configuration: getting-started/first-config.md
+  - Guides:
+    - guides/index.md
+    - Trace to Profile: guides/trace-to-profile.md
+  - Configuration:
+    - configuration/index.md
+    - Server: configuration/server.md
+    - Profiles: configuration/profiles.md
+    - Bot Types: configuration/bots.md
+    - Observability: configuration/observability.md
+    - Distributions: configuration/distributions.md
+  - Concepts:
+    - concepts/index.md
+    - Architecture: concepts/architecture.md
+    - Load Drift: concepts/load-drift.md
+    - Determinism: concepts/determinism.md
+    - Streaming: concepts/streaming.md
+    - Error Injection: concepts/error-injection.md
+  - API Reference:
+    - api/index.md
+    - OpenAI Compatible: api/openai-compatible.md
+    - Health Checks: api/health.md
+    - Metrics: api/metrics.md
+    - Artifacts: api/artifacts.md
+  - Integration:
+    - integration/index.md
+    - Gateway Setup: integration/gateways.md
+    - CI/CD Testing: integration/testing.md
+    - Load Testing: integration/load-testing.md
+  - Deployment:
+    - deployment/index.md
+    - Local: deployment/local.md
+    - Docker: deployment/docker.md
+    - Kubernetes: deployment/kubernetes.md
+    - Scaling: deployment/scaling.md
+  - Observability:
+    - observability/index.md
+    - OpenTelemetry: observability/opentelemetry.md
+    - Prometheus: observability/prometheus.md
+    - Logging: observability/logging.md
+    - Artifacts: observability/artifacts.md
+  - Reference:
+    - reference/index.md
+    - CLI: reference/cli.md
+    - Config Schema: reference/config-schema.md
+    - Metrics Reference: reference/metrics-reference.md
+    - Environment Variables: reference/environment-vars.md
+  - Development:
+    - development/index.md
+    - Contributing: development/contributing.md
+    - Building: development/building.md
+    - Roadmap: development/roadmap.md

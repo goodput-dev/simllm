@@ -1,0 +1,55 @@
+[package]
+name = "simllm-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Load testing and benchmarking tool for SimLLM"
+
+[dependencies]
+# Internal crates
+simllm-core = { workspace = true }
+
+# Async runtime
+tokio = { workspace = true }
+futures-util = { workspace = true }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+
+# CLI parsing
+clap = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+
+# Logging
+tracing = { workspace = true }
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+
+# HTTP client
+reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"], default-features = false }
+
+# TUI
+ratatui = "0.29"
+crossterm = "0.28"
+
+# Statistics
+hdrhistogram = "7.5"
+
+# Rate limiting
+governor = "0.8"
+nonzero_ext = "0.3"
+
+# Duration parsing
+humantime = "2.1"
+
+# Temporary files
+tempfile = "3.10"
+
+# UUID for request IDs
+uuid = { workspace = true }
