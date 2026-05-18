@@ -7,6 +7,7 @@ use tokio::task::JoinHandle;
 use super::{RequestResult, TrafficWorker};
 use crate::config::{GatewayType, TrafficConfig};
 use crate::gateway::{DirectGateway, Gateway, LiteLLMGateway};
+use crate::monitor::MetricsCollector;
 use crate::prompt::PromptRegistry;
 use crate::scenario::ScenarioRunner;
 
@@ -19,12 +20,13 @@ pub struct TrafficCoordinator {
     result_rx: mpsc::Receiver<RequestResult>,
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: watch::Receiver<bool>,
+    collector: Arc<MetricsCollector>,
     workers: Vec<JoinHandle<()>>,
 }
 
 impl TrafficCoordinator {
     /// Create a new traffic coordinator
-    pub async fn new(config: TrafficConfig) -> anyhow::Result<Self> {
+    pub async fn new(config: TrafficConfig, collector: Arc<MetricsCollector>) -> anyhow::Result<Self> {
         // Create gateway
         let gateway: Arc<dyn Gateway> = match config.gateway.gateway_type {
             GatewayType::LiteLLM => {
@@ -55,6 +57,7 @@ impl TrafficCoordinator {
             result_rx,
             shutdown_tx,
             shutdown_rx,
+            collector,
             workers: Vec::new(),
         })
     }
@@ -100,6 +103,7 @@ impl TrafficCoordinator {
                     self.config.model_selection.clone(),
                     self.result_tx.clone(),
                     self.shutdown_rx.clone(),
+                    self.collector.clone(),
                 );
 
                 let handle = tokio::spawn(worker.run());

@@ -150,14 +150,14 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         None
     };
 
-    // Create coordinator
-    let mut coordinator = TrafficCoordinator::new(config.clone()).await?;
+    // Create metrics collector (must be created before coordinator)
+    let collector = Arc::new(MetricsCollector::new());
+
+    // Create coordinator with collector
+    let mut coordinator = TrafficCoordinator::new(config.clone(), collector.clone()).await?;
 
     // Check health
     coordinator.check_health().await?;
-
-    // Create metrics collector
-    let collector = Arc::new(MetricsCollector::new());
 
     // Set gateway PID for monitoring
     if let Some(pid) = cli.gateway_pid {
@@ -198,10 +198,12 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
 
     // Run TUI or wait
     if cli.tui || config.monitoring.tui.enabled {
+        let total_users = config.total_concurrent_users();
         let mut app = TuiApp::new(
             collector.clone(),
             scenario.name.clone(),
             total_duration,
+            total_users,
         );
 
         // Run TUI in blocking thread

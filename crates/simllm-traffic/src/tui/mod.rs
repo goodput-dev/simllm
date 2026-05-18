@@ -26,17 +26,24 @@ pub struct TuiApp {
     collector: Arc<MetricsCollector>,
     scenario_name: String,
     total_duration: Duration,
+    total_users: u32,
     should_quit: bool,
     rps_history: Vec<u64>,
 }
 
 impl TuiApp {
     /// Create a new TUI app
-    pub fn new(collector: Arc<MetricsCollector>, scenario_name: String, total_duration: Duration) -> Self {
+    pub fn new(
+        collector: Arc<MetricsCollector>,
+        scenario_name: String,
+        total_duration: Duration,
+        total_users: u32,
+    ) -> Self {
         Self {
             collector,
             scenario_name,
             total_duration,
+            total_users,
             should_quit: false,
             rps_history: vec![0; 60],
         }
@@ -128,14 +135,19 @@ impl TuiApp {
         // Progress
         self.draw_progress(frame, chunks[1]);
 
-        // Main content (split horizontally)
+        // Main content (split into 3 columns)
         let main_chunks = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .constraints([
+                Constraint::Percentage(33),
+                Constraint::Percentage(34),
+                Constraint::Percentage(33),
+            ])
             .split(chunks[2]);
 
         self.draw_traffic_stats(frame, main_chunks[0], &response_metrics);
-        self.draw_gateway_stats(frame, main_chunks[1], &process_metrics, &response_metrics);
+        self.draw_model_stats(frame, main_chunks[1]);
+        self.draw_gateway_stats(frame, main_chunks[2], &process_metrics, &response_metrics);
 
         // RPS history
         self.draw_rps_history(frame, chunks[3]);
@@ -191,6 +203,8 @@ impl TuiApp {
             0.0
         };
 
+        let in_flight = self.collector.get_in_flight();
+
         // Format latency values, showing "--" for no data (NaN)
         let format_latency = |ms: f64| -> String {
             if ms.is_nan() {
@@ -201,7 +215,7 @@ impl TuiApp {
         };
 
         let ttft_line = if metrics.request_count == 0 {
-            "TTFT: waiting for data...".to_string()
+            "TTFT: waiting...".to_string()
         } else {
             format!(
                 "TTFT p50: {}  p95: {}",
@@ -211,10 +225,10 @@ impl TuiApp {
         };
 
         let latency_line = if metrics.request_count == 0 {
-            "Latency: waiting for data...".to_string()
+            "Latency: waiting...".to_string()
         } else {
             format!(
-                "Latency p50: {}  p95: {}  p99: {}",
+                "Lat p50: {} p95: {} p99: {}",
                 format_latency(metrics.latency_p50_ms),
                 format_latency(metrics.latency_p95_ms),
                 format_latency(metrics.latency_p99_ms)
@@ -222,20 +236,67 @@ impl TuiApp {
         };
 
         let text = vec![
-            Line::from(format!("RPS: {:.1}      Active: --", metrics.rps)),
-            Line::from(format!(
-                "Total: {}   Success: {:.1}%",
-                metrics.request_count, success_rate
-            )),
+            Line::from(format!("RPS: {:.1}  Users: {}", metrics.rps, self.total_users)),
+            Line::from(format!("In-flight: {}  Success: {:.1}%", in_flight, success_rate)),
+            Line::from(format!("Total: {}", metrics.request_count)),
             Line::from(""),
             Line::from(ttft_line),
             Line::from(latency_line),
-            Line::from(""),
             Line::from(format!("Tokens/s: {:.0}", metrics.tokens_per_second)),
         ];
 
         let paragraph = Paragraph::new(text)
             .block(Block::default().title("Traffic Stats").borders(Borders::ALL));
+
+        frame.render_widget(paragraph, area);
+    }
+
+    fn draw_model_stats(&self, frame: &mut Frame, area: Rect) {
+        let requests_by_model = self.collector.get_requests_by_model();
+        let errors_by_model = self.collector.get_errors_by_model();
+
+        let total_requests: u64 = requests_by_model.values().sum();
+
+        // Sort models by request count (descending)
+        let mut models: Vec<_> = requests_by_model.iter().collect();
+        models.sort_by(|a, b| b.1.cmp(a.1));
+
+        let mut lines = Vec::new();
+
+        if models.is_empty() {
+            lines.push(Line::from("Waiting for requests..."));
+        } else {
+            for (model, count) in models.iter().take(6) {
+                let pct = if total_requests > 0 {
+                    (**count as f64 / total_requests as f64) * 100.0
+                } else {
+                    0.0
+                };
+                let errors = errors_by_model.get(*model).copied().unwrap_or(0);
+
+                // Truncate model name if too long
+                let display_name = if model.len() > 14 {
+                    format!("{}...", &model[..11])
+                } else {
+                    model.to_string()
+                };
+
+                let line = if errors > 0 {
+                    Line::from(vec![
+                        Span::raw(format!("{:<14} ", display_name)),
+                        Span::styled(format!("{:>4}", count), Style::default().fg(Color::Green)),
+                        Span::raw(format!(" ({:>4.1}%) ", pct)),
+                        Span::styled(format!("{} err", errors), Style::default().fg(Color::Red)),
+                    ])
+                } else {
+                    Line::from(format!("{:<14} {:>4} ({:>4.1}%)", display_name, count, pct))
+                };
+                lines.push(line);
+            }
+        }
+
+        let paragraph = Paragraph::new(lines)
+            .block(Block::default().title("Model Stats").borders(Borders::ALL));
 
         frame.render_widget(paragraph, area);
     }

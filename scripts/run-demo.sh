@@ -160,9 +160,11 @@ check_prerequisites() {
     fi
 }
 
-# Create log directory
+# Create log directory and clear old logs
 setup_logs() {
     mkdir -p "$LOG_DIR"
+    # Clear previous demo logs for a fresh run
+    rm -f "${LOG_DIR}/simllm.log" "${LOG_DIR}/litellm.log" "${LOG_DIR}/traffic.log"
     info "Logs will be written to ${LOG_DIR}"
 }
 
