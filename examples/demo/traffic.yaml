@@ -1,0 +1,164 @@
+# SimLLM Traffic Generator Configuration
+# Realistic traffic generation with user personas
+
+# Random seed for reproducibility (optional)
+seed: 42
+
+# Gateway configuration
+gateway:
+  # Gateway type: "litellm" or "direct"
+  gateway_type: litellm
+
+  # Gateway URL (can be overridden via CLI)
+  url: "http://localhost:4000"
+
+  # API key (if required)
+  api_key: null
+
+# User personas - different types of simulated users
+personas:
+  # Developer persona - writes code, debugs, asks technical questions
+  - name: developer
+    weight: 0.4  # 40% of traffic
+    concurrent_users: 5
+    behavior:
+      think_time:
+        type: adaptive
+        base_seconds: 3.0
+        per_token_seconds: 0.05
+        max_seconds: 30.0
+      abandon_rate: 0.02  # 2% abandon conversations
+      retry:
+        max_retries: 2
+        backoff_base_ms: 1000
+    prompt_categories:
+      - coding
+      - debugging
+    session:
+      turns:
+        dist: negbin
+        mean: 4
+        dispersion: 0.5
+      maintain_context: true
+
+  # Casual user - asks questions, writes emails
+  - name: casual_user
+    weight: 0.4
+    concurrent_users: 5
+    behavior:
+      think_time:
+        type: distribution
+        dist:
+          dist: lognormal
+          p50: 10.0
+          p95: 60.0
+      abandon_rate: 0.05  # 5% abandon
+      retry:
+        max_retries: 1
+        backoff_base_ms: 2000
+    prompt_categories:
+      - qa
+      - writing
+    session:
+      turns:
+        dist: negbin
+        mean: 2
+        dispersion: 0.8
+      maintain_context: true
+
+  # Power user - rapid-fire requests, complex tasks
+  - name: power_user
+    weight: 0.2
+    concurrent_users: 2
+    behavior:
+      think_time:
+        type: fixed
+        seconds: 1.0
+      abandon_rate: 0.01
+      retry:
+        max_retries: 3
+        backoff_base_ms: 500
+    prompt_categories:
+      - coding
+      - analysis
+      - tool_use
+    session:
+      turns:
+        dist: negbin
+        mean: 8
+        dispersion: 0.2
+      maintain_context: true
+
+# Prompt configuration
+prompts:
+  # Use built-in prompt templates
+  use_builtins: true
+
+  # Custom prompt files (optional)
+  custom_files: []
+
+# Model selection strategy
+model_selection:
+  models:
+    - name: "gpt-4"
+      weight: 0.5
+    - name: "gpt-4o-mini"
+      weight: 0.3
+    - name: "claude-3-sonnet"
+      weight: 0.2
+
+  # Selection strategy
+  strategy:
+    type: weighted
+    # Alternative strategies:
+    # type: round_robin
+    # type: persona_based  # Let persona determine model
+
+# Default scenario configuration
+scenario:
+  name: steady-state
+  duration: 5m
+  warmup: 30s
+
+  # Phase configuration (optional)
+  phases: []
+
+# Monitoring configuration
+monitoring:
+  # Process metrics for gateway monitoring
+  process_metrics:
+    enabled: true
+    interval_secs: 1
+
+  # Prometheus metrics export
+  prometheus:
+    enabled: true
+    port: 9091
+
+  # TUI dashboard
+  tui:
+    enabled: false  # Enable via CLI flag
+    refresh_ms: 100
+
+# Scenarios can be overridden via CLI
+# Available built-in scenarios:
+#
+# steady-state: Constant load for baseline measurement
+#   - Maintains configured user count
+#   - Good for measuring baseline performance
+#
+# ramp-up: Gradual increase to target load
+#   - Starts with 10% users, increases over warmup period
+#   - Good for observing scaling behavior
+#
+# load-spike: Sudden traffic burst
+#   - Normal load, then 3x spike for 30s, then recovery
+#   - Good for testing gateway resilience
+#
+# fallback-test: Inject failures to test fallbacks
+#   - Routes some traffic to error-prone model
+#   - Good for testing LiteLLM fallback configuration
+#
+# chaos: Random failures and latency injection
+#   - Unpredictable load and error patterns
+#   - Good for stress testing

@@ -1,154 +1,614 @@
 # SimLLM
 
-SimLLM is a realism layer for LLM gateways. It acts as a synthetic upstream provider that behaves like real models under load: streaming token timing, refusal and error patterns, cost accounting, and quality degradation. Load generators (k6, Locust, JMeter) drive traffic; SimLLM makes the responses realistic without spending money on real providers.
+**Synthetic LLM Provider for Gateway Testing**
+
+SimLLM is a realism layer for LLM gateways. It acts as a synthetic upstream provider that behaves like real models under load: streaming token timing, refusal and error patterns, cost accounting, and quality degradation. Test your LLM infrastructure without spending money on real providers.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+## Table of Contents
+
+- [Why SimLLM](#why-simllm)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Quick Start](#quick-start)
+- [End-to-End Demo](#end-to-end-demo)
+- [Configuration Reference](#configuration-reference)
+- [Traffic Generator](#traffic-generator)
+- [Monitoring & Observability](#monitoring--observability)
+- [API Reference](#api-reference)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+- [Roadmap](#roadmap)
 
 ## Why SimLLM
 
 LLM infrastructure breaks in ways that ordinary HTTP mocks cannot simulate:
 
-- time to first token spikes under queueing
-- token cadence changes with output length
-- partial streams and mid-stream aborts occur
-- 429 behavior and retry patterns are provider-specific
-- structured outputs fail at higher rates under stress
+| Challenge | What SimLLM Does |
+|-----------|------------------|
+| TTFT spikes under queueing | Models load-aware latency drift |
+| Token cadence varies with output length | Realistic inter-token latency distributions |
+| Partial streams and mid-stream aborts | Configurable abort probabilities |
+| Provider-specific 429/retry patterns | Per-profile error injection |
+| Structured output failures under stress | Quality degradation modeling |
 
-SimLLM lets you test those behaviors with zero real tokens spent.
+**Zero real tokens spent. Full realism achieved.**
 
-## What it does
+## Features
 
-- OpenAI-compatible API surface with streaming SSE
-- Provider profiles that model latency, errors, and cost
-- Bot types to generate realistic prompt mixes
-- Load-aware drift (latency and error rates increase with traffic)
-- Deterministic seeds for repeatable CI runs
-- OTel and Prometheus metrics out of the box
-- Single static binary for Docker and Kubernetes
+- **OpenAI-compatible API** - Drop-in replacement via `base_url` substitution
+- **Streaming SSE** - Realistic token-by-token streaming with configurable timing
+- **Provider Profiles** - Model latency, errors, and cost for different "providers"
+- **Load-aware Drift** - Latency and error rates increase with traffic
+- **Deterministic Seeds** - Repeatable CI runs with fixed random seeds
+- **Built-in Metrics** - OpenTelemetry and Prometheus out of the box
+- **Traffic Generator** - Realistic user simulation with personas and scenarios
+- **Gateway Monitoring** - Track LiteLLM memory, CPU, and response times
 
-## Architecture at a glance
+## Architecture
 
 ```
-Load Generator -> Gateway -> SimLLM (synthetic provider)
-                         -> Metrics (OTel/Prometheus)
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              SimLLM Demo Stack                              │
+├─────────────────────┬─────────────────────┬─────────────────────────────────┤
+│                     │                     │                                 │
+│  simllm-traffic     │   LiteLLM Gateway   │      SimLLM Server              │
+│  ─────────────────  │   ───────────────   │      ────────────────           │
+│                     │                     │                                 │
+│  • User personas    │   • Model routing   │      • Provider profiles        │
+│  • Think time       │   • Load balancing  │      • Latency simulation       │
+│  • Multi-turn       │   • Fallbacks       │      • Error injection          │
+│  • Session state    │   • Retries         │      • Token streaming          │
+│                     │                     │                                 │
+│  Port: N/A          │   Port: 4000        │      Port: 8080                 │
+│                     │                     │                                 │
+└─────────┬───────────┴──────────┬──────────┴──────────────┬──────────────────┘
+          │                      │                         │
+          │    HTTP Requests     │     Proxied Requests    │
+          └──────────────────────┴─────────────────────────┘
+                                 │
+                    ┌────────────┴────────────┐
+                    │   Prometheus Metrics    │
+                    │   ────────────────────  │
+                    │   • Request latencies   │
+                    │   • Error rates         │
+                    │   • Gateway memory/CPU  │
+                    │   • Tokens per second   │
+                    └─────────────────────────┘
 ```
 
-SimLLM integrates at the gateway layer via base_url substitution. No SDK hooks are required.
+## Quick Start
 
-## Quick start (local)
+### Prerequisites
 
-1) Run SimLLM with a profile and bot mix:
+- **Rust** 1.75+ (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`)
+- **Python** 3.8+ (for LiteLLM gateway)
+- **curl** (for health checks)
+
+### Option 1: Run SimLLM Only
 
 ```bash
-./simllm serve --config simllm.yaml
+# Clone and build
+git clone https://github.com/example/simllm.git
+cd simllm
+cargo build --release
+
+# Run with example config
+./target/release/simllm serve --config simllm.example.yaml
+
+# Test the endpoint
+curl http://localhost:8080/health
+curl http://localhost:8080/v1/models
 ```
 
-2) Point your gateway to SimLLM:
+### Option 2: Full Demo Stack (Recommended)
 
 ```bash
-export OPENAI_BASE_URL=http://localhost:8080
+# One-time setup (creates Python venv, installs LiteLLM, builds binaries)
+./scripts/setup-demo.sh
+
+# Run the demo with TUI dashboard
+./scripts/run-demo.sh --tui
+
+# Or run with specific scenario
+./scripts/run-demo.sh --scenario load-spike --duration 10m
 ```
 
-3) Run your existing load test:
+### Option 3: Docker Compose
 
 ```bash
-k6 run tests/llm.js
+cd docker/demo
+docker compose up
 ```
 
-## Example config
+## End-to-End Demo
+
+The demo system includes three components:
+
+### 1. SimLLM Server
+Simulates multiple LLM providers with different characteristics:
+
+| Profile | TTFT p50 | TTFT p95 | Error Rate | Use Case |
+|---------|----------|----------|------------|----------|
+| `gpt-4` | 800ms | 2500ms | 1% | Premium model simulation |
+| `gpt-4o-mini` | 200ms | 600ms | 0.5% | Fast model simulation |
+| `claude-3-sonnet` | 600ms | 2000ms | 0.8% | Alternative provider |
+| `error-prone` | 1000ms | 5000ms | 30% | Fallback testing |
+| `high-load` | 2000ms | 8000ms | 5% | Stress testing |
+
+### 2. LiteLLM Gateway
+Routes requests to SimLLM with:
+- Model-based routing
+- Automatic fallbacks (e.g., `gpt-4` → `gpt-4o-mini` → `claude-3-sonnet`)
+- Retry logic
+- Load balancing
+
+### 3. Traffic Generator
+Simulates realistic user behavior:
+
+| Persona | Weight | Think Time | Session Turns | Categories |
+|---------|--------|------------|---------------|------------|
+| Developer | 40% | Adaptive (3-30s) | ~4 turns | coding, debugging |
+| Casual User | 40% | 10-60s (lognormal) | ~2 turns | qa, writing |
+| Power User | 20% | Fixed 1s | ~8 turns | coding, analysis |
+
+### Running the Demo
+
+```bash
+# Basic run
+./scripts/run-demo.sh
+
+# With TUI dashboard
+./scripts/run-demo.sh --tui
+
+# Specific scenario
+./scripts/run-demo.sh --scenario fallback-test --duration 5m
+
+# Custom ports
+./scripts/run-demo.sh --simllm-port 8081 --litellm-port 4001
+```
+
+### Available Scenarios
+
+| Scenario | Description |
+|----------|-------------|
+| `steady-state` | Constant load for baseline measurement |
+| `ramp-up` | Gradual increase from 10% to 100% load |
+| `load-spike` | Normal → 3x spike for 30s → recovery |
+| `fallback-test` | Routes traffic to error-prone model |
+| `chaos` | Random failures and latency injection |
+
+## Configuration Reference
+
+### SimLLM Server (`simllm.yaml`)
 
 ```yaml
 server:
   listen: 0.0.0.0:8080
-  seed: 42
+  seed: 42  # For reproducible runs
 
 profiles:
-  - name: openai_like_v1
+  - name: gpt-4
     protocol: openai
+    model_family: chat
     latency:
       ttft_ms:
         dist: lognormal
-        p50: 420
-        p95: 2400
-        drift:
+        p50: 800
+        p95: 2500
+        drift:  # Load-aware latency increase
           signal: rps
           points:
             - { at: 0, add_ms: 0 }
-            - { at: 200, add_ms: 1200 }
+            - { at: 100, add_ms: 2000 }
       itl_ms:
         dist: normal_pos
-        mean: 28
-        jitter_pct: 35
+        mean: 30
+        jitter_pct: 30
     tokens:
-      input_overhead_tokens: 12
       output_len_tokens:
         dist: negbin
-        mean: 260
-        dispersion: 0.35
-    streaming:
-      abort_midstream:
-        probability: 0.004
+        mean: 250
+        dispersion: 0.5
     errors:
       http:
-        429: { base_prob: 0.002 }
-        500: { base_prob: 0.001 }
-    quality:
-      structured_output_invalid_json: { base_prob: 0.01 }
-    pricing:
-      input_per_1k: 0.01
-      output_per_1k: 0.03
-
-bots:
-  - name: support_chat
-    weight: 0.5
-    prompt_set: helpdesk
-  - name: tool_user
-    weight: 0.3
-    prompt_set: tool_calls
-  - name: summarizer
-    weight: 0.2
-    prompt_set: long_context
+        429: { base_prob: 0.005 }
+        500: { base_prob: 0.005 }
 
 observability:
-  otel:
-    enabled: true
-    endpoint: http://otel-collector:4318
   prometheus:
     enabled: true
     listen: 0.0.0.0:9090
 ```
 
-## Bot types (prompt archetypes)
+### LiteLLM Gateway (`litellm_config.yaml`)
 
-Bot types shape the request mix and stress different gateway behaviors.
+```yaml
+model_list:
+  - model_name: "gpt-4"
+    litellm_params:
+      model: "openai/gpt-4"
+      api_base: "http://localhost:8080/v1"
+      api_key: "sk-simllm"
 
-- helpdesk: short answers, fast TTFT
-- analyst: longer reasoning and structured summaries
-- tool_user: tool calls, structured outputs
-- retriever: large context windows and citations
-- summarizer: long prompts and long outputs
-- safety_edge: higher refusal probabilities
-- conversational: multi-turn, high context reuse
+router_settings:
+  routing_strategy: "simple-shuffle"
+  num_retries: 2
+  fallbacks:
+    - gpt-4: ["gpt-4o-mini", "claude-3-sonnet"]
+```
 
-## Documentation
+### Traffic Generator (`traffic.yaml`)
 
-- docs/overview.md
-- docs/gateway-integration.md
-- docs/provider-profiles.md
-- docs/bot-types.md
-- docs/observability.md
-- docs/deployment.md
-- docs/roadmap.md
+```yaml
+seed: 42
 
-## Roadmap snapshot
+gateway:
+  gateway_type: litellm
+  url: "http://localhost:4000"
 
-- Phase 1: Core realism engine (OpenAI-compatible server, profile engine, streaming)
-- Phase 2: Gateway integration hardening (presets, deterministic CI mode, exporters)
-- Phase 3: Bot types and prompt mixes (built-in bots, multi-turn, tool-call stress)
-- Phase 4: Maximum realism features (partial streams, retry cost models, quality degradation)
-- Phase 5: Profile fitting tools (trace import, regression detection, calibration)
-- Phase 6: Protocol expansion (Anthropic-style messages, multi-provider composition)
+personas:
+  - name: developer
+    weight: 0.4
+    concurrent_users: 5
+    behavior:
+      think_time:
+        type: adaptive
+        base_seconds: 3.0
+        per_token_seconds: 0.05
+        max_seconds: 30.0
+    prompt_categories:
+      - coding
+      - debugging
+    session:
+      turns:
+        dist: negbin
+        mean: 4
+        dispersion: 0.5
 
-See docs/roadmap.md for details.
+model_selection:
+  models:
+    - name: "gpt-4"
+      weight: 0.5
+    - name: "gpt-4o-mini"
+      weight: 0.3
+    - name: "claude-3-sonnet"
+      weight: 0.2
 
-## Status
+scenario:
+  name: steady-state
+  duration: 5m
+  warmup: 30s
 
-This repository currently contains design documentation and configuration examples. Implementation details will land iteratively with the roadmap.
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9091
+```
+
+## Traffic Generator
+
+The `simllm-traffic` binary generates realistic LLM traffic patterns.
+
+### CLI Usage
+
+```bash
+# Basic usage
+simllm-traffic --config traffic.yaml
+
+# Connect to existing gateway
+simllm-traffic --config traffic.yaml --gateway-url http://localhost:4000
+
+# Run specific scenario
+simllm-traffic --scenario load-spike --duration 10m
+
+# With TUI dashboard
+simllm-traffic --config traffic.yaml --tui
+
+# Export results
+simllm-traffic --config traffic.yaml --export-json results.json
+
+# Full options
+simllm-traffic --help
+```
+
+### Options
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `-c, --config` | Configuration file | `traffic.yaml` |
+| `--gateway-url` | Gateway URL (overrides config) | - |
+| `--scenario` | Scenario name | from config |
+| `--duration` | Test duration (e.g., "5m", "1h") | from config |
+| `--tui` | Enable TUI dashboard | false |
+| `--no-autostart` | Don't auto-start services | false |
+| `--seed` | Random seed | from config |
+| `--prometheus-port` | Metrics port | 9091 |
+| `--export-json` | Export results to JSON | - |
+
+### TUI Dashboard
+
+```
+┌─ SimLLM Traffic Demo ──────────────────────────────────────────────────────┐
+│ Duration: 05:23 / 10:00  │  Phase: steady  │  Scenario: load-spike         │
+├─ Traffic Stats ────────────────────────┬─ Gateway (LiteLLM) ───────────────┤
+│  RPS: 47.2      Active: 12             │  Memory: 523 MB (RSS)              │
+│  Total: 2,847   Success: 99.2%         │  CPU: 34.2%                        │
+│  TTFT p50: 425ms  p95: 2.1s            │  Threads: 8                        │
+│  Latency p50: 1.2s  p95: 4.8s          │  Response p50: 1.2s                │
+├─ Model Distribution ───────────────────┼─ RPS History ──────────────────────┤
+│  gpt-4:        ████████░░ 42%          │  50 ┤       ╭────╮                 │
+│  gpt-4o-mini:  ██████░░░░ 35%          │  25 ┤  ╭────╯    ╰────             │
+│  claude-3:     ████░░░░░░ 23%          │   0 ┴──┴───────────────►           │
+└─ [q] Quit  [p] Pause  [r] Reset ───────┴────────────────────────────────────┘
+```
+
+## Monitoring & Observability
+
+### Prometheus Metrics
+
+SimLLM exposes metrics at `http://localhost:9090/metrics`:
+
+```prometheus
+# Server metrics
+simllm_requests_total{model="gpt-4",status="success"} 1234
+simllm_request_duration_seconds{model="gpt-4",quantile="0.95"} 2.4
+simllm_tokens_generated_total{model="gpt-4"} 45678
+
+# Traffic generator metrics (port 9091)
+simllm_traffic_requests_total{status="success"} 2834
+simllm_traffic_latency_seconds_bucket{le="1.0"} 2456
+simllm_gateway_memory_bytes{type="rss"} 548405248
+simllm_gateway_cpu_percent 34.2
+```
+
+### Grafana Dashboard
+
+Import the provided dashboard from `docker/grafana/dashboards/simllm.json` or create panels for:
+
+- Request rate by model
+- Latency percentiles (p50, p95, p99)
+- Error rate by type (429, 500, timeout)
+- Gateway memory and CPU usage
+- Token throughput
+
+### OpenTelemetry
+
+Enable OTLP export in `simllm.yaml`:
+
+```yaml
+observability:
+  otel:
+    enabled: true
+    endpoint: http://otel-collector:4318
+```
+
+## API Reference
+
+### Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/v1/chat/completions` | OpenAI-compatible chat completions |
+| `GET` | `/v1/models` | List available models |
+| `GET` | `/health` | Health check |
+| `GET` | `/ready` | Readiness check |
+| `GET` | `/metrics` | Prometheus metrics |
+| `GET` | `/artifacts/summary` | Test run summary |
+| `GET` | `/artifacts/load` | Current load statistics |
+| `GET` | `/artifacts/models` | Configured models |
+| `GET` | `/artifacts/config` | Configuration summary |
+
+### Chat Completions
+
+```bash
+curl -X POST http://localhost:8080/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4",
+    "messages": [{"role": "user", "content": "Hello!"}],
+    "stream": true
+  }'
+```
+
+### Response Format
+
+Non-streaming:
+```json
+{
+  "id": "chatcmpl-abc123",
+  "object": "chat.completion",
+  "model": "gpt-4",
+  "choices": [{
+    "index": 0,
+    "message": {"role": "assistant", "content": "Hello! How can I help?"},
+    "finish_reason": "stop"
+  }],
+  "usage": {"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18}
+}
+```
+
+Streaming (SSE):
+```
+data: {"choices":[{"delta":{"content":"Hello"}}]}
+
+data: {"choices":[{"delta":{"content":"!"}}]}
+
+data: {"choices":[{"finish_reason":"stop"}]}
+
+data: [DONE]
+```
+
+## Development
+
+### Project Structure
+
+```
+simllm/
+├── crates/
+│   ├── simllm-core/       # Core types, distributions, config
+│   ├── simllm-server/     # HTTP server, OpenAI API
+│   ├── simllm-generator/  # Response generation engine
+│   ├── simllm-store/      # Persistence layer
+│   ├── simllm-ipc/        # Inter-process communication
+│   ├── simllm-telemetry/  # Metrics and tracing
+│   ├── simllm-bench/      # Load testing utilities
+│   └── simllm-traffic/    # Traffic generator with TUI
+├── scripts/
+│   ├── setup-demo.sh      # Demo environment setup
+│   └── run-demo.sh        # Demo runner
+├── examples/
+│   └── demo/              # Example configurations
+└── docker/
+    └── demo/              # Docker Compose setup
+```
+
+### Building
+
+```bash
+# Debug build
+cargo build
+
+# Release build
+cargo build --release
+
+# Run tests
+cargo test
+
+# Run specific crate tests
+cargo test -p simllm-traffic
+
+# Check formatting
+cargo fmt --check
+
+# Run clippy
+cargo clippy
+```
+
+### Adding a New Provider Profile
+
+1. Add profile to `simllm.yaml`:
+```yaml
+profiles:
+  - name: my-new-model
+    protocol: openai
+    latency:
+      ttft_ms: { dist: lognormal, p50: 500, p95: 1500 }
+      itl_ms: { dist: normal_pos, mean: 25, jitter_pct: 30 }
+    errors:
+      http:
+        429: { base_prob: 0.01 }
+```
+
+2. Add routing in `litellm_config.yaml`:
+```yaml
+model_list:
+  - model_name: "my-new-model"
+    litellm_params:
+      model: "openai/my-new-model"
+      api_base: "http://localhost:8080/v1"
+```
+
+### Adding a New Traffic Scenario
+
+Edit `crates/simllm-traffic/src/scenario/builtin.rs`:
+
+```rust
+pub fn my_scenario() -> ScenarioConfig {
+    ScenarioConfig {
+        name: "my-scenario".to_string(),
+        duration: DurationSpec::String("10m".to_string()),
+        phases: vec![
+            PhaseConfig {
+                name: "warmup".to_string(),
+                duration: DurationSpec::String("1m".to_string()),
+                target_concurrency: Some(5),
+                ..Default::default()
+            },
+            // ... more phases
+        ],
+        ..Default::default()
+    }
+}
+```
+
+## Troubleshooting
+
+### Common Issues
+
+**SimLLM won't start**
+```bash
+# Check if port is in use
+lsof -i :8080
+
+# Check logs
+cat logs/demo/simllm.log
+```
+
+**LiteLLM connection refused**
+```bash
+# Ensure venv is set up
+./scripts/setup-demo.sh
+
+# Check LiteLLM logs
+cat logs/demo/litellm.log
+
+# Verify LiteLLM is running
+curl http://localhost:4000/health/liveliness
+```
+
+**Traffic generator can't connect**
+```bash
+# Test gateway health
+curl http://localhost:4000/health/liveliness
+
+# Test SimLLM directly
+curl http://localhost:8080/health
+
+# Run with verbose logging
+RUST_LOG=debug simllm-traffic --config traffic.yaml
+```
+
+**High memory usage**
+- Reduce `concurrent_users` in traffic config
+- Decrease session `turns` mean
+- Use shorter `duration`
+
+### Debug Logging
+
+```bash
+# SimLLM server
+RUST_LOG=debug ./target/release/simllm serve --config simllm.yaml
+
+# Traffic generator
+RUST_LOG=simllm_traffic=debug ./target/release/simllm-traffic --config traffic.yaml
+```
+
+## Roadmap
+
+- [x] Core realism engine (OpenAI-compatible server, streaming)
+- [x] Provider profiles with latency/error modeling
+- [x] Traffic generator with user personas
+- [x] Gateway monitoring (memory, CPU, response times)
+- [x] TUI dashboard
+- [ ] Anthropic Claude API compatibility
+- [ ] Profile fitting from production traces
+- [ ] Multi-region simulation
+- [ ] Kubernetes operator
+
+See [docs/roadmap.md](docs/roadmap.md) for details.
+
+## License
+
+MIT License - see [LICENSE](LICENSE) for details.
+
+## Contributing
+
+Contributions are welcome! Please read our contributing guidelines and submit PRs to the `main` branch.
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request

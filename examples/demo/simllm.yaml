@@ -1,0 +1,194 @@
+# SimLLM Server Configuration for Demo
+# Multiple profiles to simulate different LLM provider behaviors
+
+server:
+  listen: 0.0.0.0:8080
+  seed: 42
+
+# Provider profiles - these simulate different LLM providers/models
+profiles:
+  # GPT-4 style - slower but higher quality responses
+  - name: gpt-4
+    protocol: openai
+    model_family: chat
+    latency:
+      ttft_ms:
+        dist: lognormal
+        p50: 800
+        p95: 2500
+      itl_ms:
+        dist: normal_pos
+        mean: 30
+        jitter_pct: 30
+    tokens:
+      input_overhead_tokens: 10
+      output_len_tokens:
+        dist: negbin
+        mean: 250
+        dispersion: 0.5
+    errors:
+      http:
+        429: { base_prob: 0.005 }
+        500: { base_prob: 0.005 }
+    pricing:
+      input_per_1k: 0.03
+      output_per_1k: 0.06
+
+  # GPT-4o-mini style - faster, lighter responses
+  - name: gpt-4o-mini
+    protocol: openai
+    model_family: chat
+    latency:
+      ttft_ms:
+        dist: lognormal
+        p50: 200
+        p95: 600
+      itl_ms:
+        dist: normal_pos
+        mean: 15
+        jitter_pct: 25
+    tokens:
+      input_overhead_tokens: 8
+      output_len_tokens:
+        dist: negbin
+        mean: 150
+        dispersion: 0.6
+    errors:
+      http:
+        429: { base_prob: 0.002 }
+        500: { base_prob: 0.003 }
+    pricing:
+      input_per_1k: 0.00015
+      output_per_1k: 0.0006
+
+  # Claude-3 Sonnet style
+  - name: claude-3-sonnet
+    protocol: openai
+    model_family: chat
+    latency:
+      ttft_ms:
+        dist: lognormal
+        p50: 600
+        p95: 2000
+      itl_ms:
+        dist: normal_pos
+        mean: 25
+        jitter_pct: 28
+    tokens:
+      input_overhead_tokens: 10
+      output_len_tokens:
+        dist: negbin
+        mean: 300
+        dispersion: 0.4
+    errors:
+      http:
+        429: { base_prob: 0.004 }
+        500: { base_prob: 0.004 }
+    pricing:
+      input_per_1k: 0.003
+      output_per_1k: 0.015
+
+  # Error-prone profile for testing fallbacks
+  - name: error-prone
+    protocol: openai
+    model_family: chat
+    latency:
+      ttft_ms:
+        dist: lognormal
+        p50: 1000
+        p95: 5000
+      itl_ms:
+        dist: normal_pos
+        mean: 50
+        jitter_pct: 50
+    tokens:
+      input_overhead_tokens: 10
+      output_len_tokens:
+        dist: negbin
+        mean: 100
+        dispersion: 0.8
+    errors:
+      http:
+        # High error rate for testing gateway fallbacks
+        429: { base_prob: 0.15 }
+        500: { base_prob: 0.15 }
+        503: { base_prob: 0.05 }
+
+  # High-load profile for stress testing
+  - name: high-load
+    protocol: openai
+    model_family: chat
+    latency:
+      ttft_ms:
+        dist: lognormal
+        p50: 2000
+        p95: 8000
+        drift:
+          signal: rps
+          points:
+            - { at: 0, add_ms: 0 }
+            - { at: 50, add_ms: 2000 }
+            - { at: 100, add_ms: 5000 }
+      itl_ms:
+        dist: normal_pos
+        mean: 60
+        jitter_pct: 40
+    tokens:
+      input_overhead_tokens: 10
+      output_len_tokens:
+        dist: negbin
+        mean: 200
+        dispersion: 0.5
+    errors:
+      http:
+        429: { base_prob: 0.02 }
+        500: { base_prob: 0.03 }
+
+# Simulated conversation patterns
+bots:
+  - name: developer
+    weight: 0.4
+    prompt_set: coding
+    turns:
+      dist: negbin
+      mean: 4
+      dispersion: 0.5
+    output_len_tokens:
+      dist: negbin
+      mean: 300
+      dispersion: 0.4
+
+  - name: casual_user
+    weight: 0.4
+    prompt_set: general
+    turns:
+      dist: negbin
+      mean: 2
+      dispersion: 0.8
+    output_len_tokens:
+      dist: negbin
+      mean: 150
+      dispersion: 0.5
+
+  - name: power_user
+    weight: 0.2
+    prompt_set: complex
+    turns:
+      dist: negbin
+      mean: 6
+      dispersion: 0.3
+    output_len_tokens:
+      dist: negbin
+      mean: 500
+      dispersion: 0.4
+
+observability:
+  otel:
+    enabled: false
+    endpoint: http://localhost:4318
+  prometheus:
+    enabled: true
+    listen: 0.0.0.0:9090
+
+storage:
+  path: ./simllm_data
