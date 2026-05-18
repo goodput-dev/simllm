@@ -191,6 +191,36 @@ impl TuiApp {
             0.0
         };
 
+        // Format latency values, showing "--" for no data (NaN)
+        let format_latency = |ms: f64| -> String {
+            if ms.is_nan() {
+                "--".to_string()
+            } else {
+                format!("{:.0}ms", ms)
+            }
+        };
+
+        let ttft_line = if metrics.request_count == 0 {
+            "TTFT: waiting for data...".to_string()
+        } else {
+            format!(
+                "TTFT p50: {}  p95: {}",
+                format_latency(metrics.ttft_p50_ms),
+                format_latency(metrics.ttft_p95_ms)
+            )
+        };
+
+        let latency_line = if metrics.request_count == 0 {
+            "Latency: waiting for data...".to_string()
+        } else {
+            format!(
+                "Latency p50: {}  p95: {}  p99: {}",
+                format_latency(metrics.latency_p50_ms),
+                format_latency(metrics.latency_p95_ms),
+                format_latency(metrics.latency_p99_ms)
+            )
+        };
+
         let text = vec![
             Line::from(format!("RPS: {:.1}      Active: --", metrics.rps)),
             Line::from(format!(
@@ -198,14 +228,8 @@ impl TuiApp {
                 metrics.request_count, success_rate
             )),
             Line::from(""),
-            Line::from(format!(
-                "TTFT p50: {:.0}ms  p95: {:.0}ms",
-                metrics.ttft_p50_ms, metrics.ttft_p95_ms
-            )),
-            Line::from(format!(
-                "Latency p50: {:.0}ms  p95: {:.0}ms  p99: {:.0}ms",
-                metrics.latency_p50_ms, metrics.latency_p95_ms, metrics.latency_p99_ms
-            )),
+            Line::from(ttft_line),
+            Line::from(latency_line),
             Line::from(""),
             Line::from(format!("Tokens/s: {:.0}", metrics.tokens_per_second)),
         ];
@@ -223,6 +247,15 @@ impl TuiApp {
         process_metrics: &Option<ProcessMetrics>,
         response_metrics: &GatewayResponseMetrics,
     ) {
+        // Format latency values, showing "--" for no data (NaN)
+        let format_latency = |ms: f64| -> String {
+            if ms.is_nan() {
+                "--".to_string()
+            } else {
+                format!("{:.0}ms", ms)
+            }
+        };
+
         let text = if let Some(pm) = process_metrics {
             let memory_mb = pm.memory_rss_bytes as f64 / (1024.0 * 1024.0);
             vec![
@@ -231,9 +264,9 @@ impl TuiApp {
                 Line::from(format!("Threads: {}", pm.num_threads)),
                 Line::from(format!("FDs: {}", pm.num_fds)),
                 Line::from(""),
-                Line::from(format!("Response p50: {:.0}ms", response_metrics.latency_p50_ms)),
-                Line::from(format!("Response p95: {:.0}ms", response_metrics.latency_p95_ms)),
-                Line::from(format!("Response p99: {:.0}ms", response_metrics.latency_p99_ms)),
+                Line::from(format!("Response p50: {}", format_latency(response_metrics.latency_p50_ms))),
+                Line::from(format!("Response p95: {}", format_latency(response_metrics.latency_p95_ms))),
+                Line::from(format!("Response p99: {}", format_latency(response_metrics.latency_p99_ms))),
             ]
         } else {
             vec![
@@ -242,9 +275,9 @@ impl TuiApp {
                 Line::from("Threads: --"),
                 Line::from("FDs: --"),
                 Line::from(""),
-                Line::from(format!("Response p50: {:.0}ms", response_metrics.latency_p50_ms)),
-                Line::from(format!("Response p95: {:.0}ms", response_metrics.latency_p95_ms)),
-                Line::from(format!("Response p99: {:.0}ms", response_metrics.latency_p99_ms)),
+                Line::from(format!("Response p50: {}", format_latency(response_metrics.latency_p50_ms))),
+                Line::from(format!("Response p95: {}", format_latency(response_metrics.latency_p95_ms))),
+                Line::from(format!("Response p99: {}", format_latency(response_metrics.latency_p99_ms))),
             ]
         };
 

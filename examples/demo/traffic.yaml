@@ -12,8 +12,8 @@ gateway:
   # Gateway URL (can be overridden via CLI)
   url: "http://localhost:4000"
 
-  # API key (if required)
-  api_key: null
+  # API key (if required) - must match LiteLLM master_key
+  api_key: "sk-litellm-master-key"
 
 # User personas - different types of simulated users
 personas:

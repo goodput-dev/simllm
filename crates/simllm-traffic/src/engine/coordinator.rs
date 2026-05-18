@@ -29,10 +29,13 @@ impl TrafficCoordinator {
         let gateway: Arc<dyn Gateway> = match config.gateway.gateway_type {
             GatewayType::LiteLLM => {
                 let url = config.gateway.effective_url();
-                Arc::new(LiteLLMGateway::new(url, None))
+                let api_key = config.gateway.api_key.clone();
+                tracing::info!(url = %url, has_api_key = api_key.is_some(), "Creating LiteLLM gateway");
+                Arc::new(LiteLLMGateway::new(url, api_key))
             }
             GatewayType::Direct | GatewayType::Custom => {
                 let url = config.gateway.effective_url();
+                tracing::info!(url = %url, "Creating direct gateway");
                 Arc::new(DirectGateway::new(url))
             }
         };
