@@ -319,26 +319,29 @@ impl TuiApp {
 
         let text = if let Some(pm) = process_metrics {
             let memory_mb = pm.memory_rss_bytes as f64 / (1024.0 * 1024.0);
+            let workers_line = if pm.num_workers > 0 {
+                format!("Workers: {}", pm.num_workers)
+            } else {
+                "Workers: 1 (single)".to_string()
+            };
             vec![
-                Line::from(format!("Memory: {:.0} MB (RSS)", memory_mb)),
+                Line::from(workers_line),
+                Line::from(format!("Memory: {:.0} MB", memory_mb)),
                 Line::from(format!("CPU: {:.1}%", pm.cpu_pct)),
-                Line::from(format!("Threads: {}", pm.num_threads)),
-                Line::from(format!("FDs: {}", pm.num_fds)),
+                Line::from(format!("Threads: {}  FDs: {}", pm.num_threads, pm.num_fds)),
                 Line::from(""),
-                Line::from(format!("Response p50: {}", format_latency(response_metrics.latency_p50_ms))),
-                Line::from(format!("Response p95: {}", format_latency(response_metrics.latency_p95_ms))),
-                Line::from(format!("Response p99: {}", format_latency(response_metrics.latency_p99_ms))),
+                Line::from(format!("Resp p50: {}", format_latency(response_metrics.latency_p50_ms))),
+                Line::from(format!("Resp p95: {}", format_latency(response_metrics.latency_p95_ms))),
             ]
         } else {
             vec![
-                Line::from("Memory: -- (no PID)"),
+                Line::from("Workers: -- (no PID)"),
+                Line::from("Memory: --"),
                 Line::from("CPU: --"),
-                Line::from("Threads: --"),
-                Line::from("FDs: --"),
+                Line::from("Threads: --  FDs: --"),
                 Line::from(""),
-                Line::from(format!("Response p50: {}", format_latency(response_metrics.latency_p50_ms))),
-                Line::from(format!("Response p95: {}", format_latency(response_metrics.latency_p95_ms))),
-                Line::from(format!("Response p99: {}", format_latency(response_metrics.latency_p99_ms))),
+                Line::from(format!("Resp p50: {}", format_latency(response_metrics.latency_p50_ms))),
+                Line::from(format!("Resp p95: {}", format_latency(response_metrics.latency_p95_ms))),
             ]
         };
 

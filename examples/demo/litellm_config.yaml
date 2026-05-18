@@ -1,89 +1,159 @@
 # LiteLLM Proxy Configuration for SimLLM Demo
-# Routes requests to SimLLM backend with different model configurations
+# Multi-deployment routing test configuration
+#
+# This config exercises LiteLLM's internal routing mechanics:
+# - Multiple deployments per model (triggers routing decisions)
+# - RPM/TPM rate limits (tests rate-limit aware routing)
+# - Fallback chains (tests failure handling)
+# - Cooldown/retry settings
 
 model_list:
-  # GPT-4 routing
-  - model_name: "gpt-4"
+  # === GPT-4: 3 deployments with tiered capacity ===
+  # Tests weighted routing based on different capacities
+  - model_name: gpt-4
     litellm_params:
-      model: "openai/gpt-4"
-      api_base: "http://localhost:8080/v1"
-      api_key: "sk-simllm-demo"  # SimLLM doesn't require real key
+      model: gpt-4
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 10
+      tpm: 5000
     model_info:
-      max_tokens: 8192
-      input_cost_per_token: 0.00003
-      output_cost_per_token: 0.00006
+      id: gpt4-low
+      description: "Low capacity deployment"
 
-  # GPT-4o-mini routing
-  - model_name: "gpt-4o-mini"
+  - model_name: gpt-4
     litellm_params:
-      model: "openai/gpt-4o-mini"
-      api_base: "http://localhost:8080/v1"
-      api_key: "sk-simllm-demo"
+      model: gpt-4
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 20
+      tpm: 10000
     model_info:
-      max_tokens: 16384
-      input_cost_per_token: 0.00000015
-      output_cost_per_token: 0.0000006
+      id: gpt4-medium
+      description: "Medium capacity deployment"
 
-  # Claude-3 Sonnet routing
-  - model_name: "claude-3-sonnet"
+  - model_name: gpt-4
     litellm_params:
-      model: "openai/claude-3-sonnet"  # Using OpenAI-compatible endpoint
-      api_base: "http://localhost:8080/v1"
-      api_key: "sk-simllm-demo"
+      model: gpt-4
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 30
+      tpm: 15000
     model_info:
-      max_tokens: 4096
-      input_cost_per_token: 0.000003
-      output_cost_per_token: 0.000015
+      id: gpt4-high
+      description: "High capacity deployment"
 
-  # Error-prone model for fallback testing
-  - model_name: "error-prone"
+  # === GPT-4o-mini: 3 equal deployments ===
+  # Tests round-robin / least-busy routing (equal capacity)
+  - model_name: gpt-4o-mini
     litellm_params:
-      model: "openai/error-prone"
-      api_base: "http://localhost:8080/v1"
-      api_key: "sk-simllm-demo"
+      model: gpt-4o-mini
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 40
+      tpm: 20000
+    model_info:
+      id: gpt4omini-1
 
-  # High-load model for stress testing
-  - model_name: "high-load"
+  - model_name: gpt-4o-mini
     litellm_params:
-      model: "openai/high-load"
-      api_base: "http://localhost:8080/v1"
-      api_key: "sk-simllm-demo"
+      model: gpt-4o-mini
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 40
+      tpm: 20000
+    model_info:
+      id: gpt4omini-2
 
-# Router settings
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: gpt-4o-mini
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 40
+      tpm: 20000
+    model_info:
+      id: gpt4omini-3
+
+  # === Claude-3-Sonnet: 2 deployments ===
+  # Serves as fallback target
+  - model_name: claude-3-sonnet
+    litellm_params:
+      model: claude-3-sonnet
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 15
+      tpm: 8000
+    model_info:
+      id: claude3-1
+
+  - model_name: claude-3-sonnet
+    litellm_params:
+      model: claude-3-sonnet
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 15
+      tpm: 8000
+    model_info:
+      id: claude3-2
+
+  # === Error-prone: single deployment for fallback testing ===
+  # SimLLM's error-prone profile has high error rates (15% 429, 15% 500)
+  - model_name: error-prone
+    litellm_params:
+      model: error-prone
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 20
+      tpm: 10000
+    model_info:
+      id: error-prone-1
+
+  # === High-load: for stress testing ===
+  # SimLLM's high-load profile has latency drift under load
+  - model_name: high-load
+    litellm_params:
+      model: high-load
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 25
+      tpm: 12000
+    model_info:
+      id: high-load-1
+
+# Router settings - controls how LiteLLM selects deployments
 router_settings:
-  # Routing strategy
-  routing_strategy: "simple-shuffle"  # Options: simple-shuffle, least-busy, latency-based-routing
+  # simple-shuffle with rpm/tpm does weighted selection based on capacity
+  routing_strategy: simple-shuffle
 
-  # Number of retries
+  # Check rate limits before making the call
+  enable_pre_call_check: true
+
+  # Retry configuration
   num_retries: 2
+  timeout: 60
 
-  # Timeout settings (seconds)
-  timeout: 120
+  # Cooldown settings - put deployment in cooldown after failures
+  allowed_fails: 3
+  cooldown_time: 30
+  retry_after: 5
 
-  # Fallback models (new format: model -> [fallbacks])
-  fallbacks:
-    - gpt-4: ["gpt-4o-mini", "claude-3-sonnet"]
-    - error-prone: ["gpt-4o-mini"]
-
-# General settings
-general_settings:
-  # Master key for admin operations (optional)
-  master_key: "sk-litellm-master-key"
-
-  # Database for request logging (optional, using in-memory)
-  database_url: null
-
-  # Enable request/response logging
-  store_model_in_db: false
-
-# Litellm settings
+# LiteLLM behavior settings
 litellm_settings:
-  # Drop unsupported params
+  # Fallback chains - used when primary model fails
+  fallbacks:
+    - gpt-4: [gpt-4o-mini, claude-3-sonnet]
+    - error-prone: [gpt-4o-mini]
+    - claude-3-sonnet: [gpt-4o-mini]
+    - high-load: [gpt-4o-mini]
+
+  # Global retry/timeout settings
+  num_retries: 2
+  request_timeout: 60
+
+  # Drop unsupported parameters instead of failing
   drop_params: true
 
-  # Set callbacks (optional)
-  success_callback: []
-  failure_callback: []
-
-# Environment variables (passed to LiteLLM)
-environment_variables: {}
+# General proxy settings
+general_settings:
+  master_key: sk-litellm-master-key

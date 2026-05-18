@@ -19,6 +19,8 @@ SCENARIO="steady-state"
 DURATION="5m"
 TUI_ENABLED=false
 PROMETHEUS_PORT=9091
+TRAFFIC_CONFIG=""
+WORKERS=4
 
 # PIDs for cleanup
 SIMLLM_PID=""
@@ -72,6 +74,14 @@ parse_args() {
                 PROMETHEUS_PORT="$2"
                 shift 2
                 ;;
+            --traffic-config)
+                TRAFFIC_CONFIG="$2"
+                shift 2
+                ;;
+            --workers)
+                WORKERS="$2"
+                shift 2
+                ;;
             -h|--help)
                 print_help
                 exit 0
@@ -89,19 +99,23 @@ print_help() {
     echo "Usage: $0 [OPTIONS]"
     echo ""
     echo "Options:"
-    echo "  --scenario NAME     Scenario to run (default: steady-state)"
-    echo "                      Available: steady-state, ramp-up, load-spike, fallback-test"
-    echo "  --duration TIME     Duration of the test (default: 5m)"
-    echo "  --tui               Enable TUI dashboard"
-    echo "  --simllm-port PORT  SimLLM server port (default: 8080)"
-    echo "  --litellm-port PORT LiteLLM gateway port (default: 4000)"
-    echo "  --prometheus-port   Prometheus metrics port (default: 9091)"
-    echo "  -h, --help          Show this help message"
+    echo "  --scenario NAME       Scenario to run (default: steady-state)"
+    echo "                        Available: steady-state, ramp-up, load-spike, fallback-test, routing-stress"
+    echo "  --duration TIME       Duration of the test (default: 5m)"
+    echo "  --tui                 Enable TUI dashboard"
+    echo "  --workers N           Number of LiteLLM gunicorn workers (default: 4)"
+    echo "  --simllm-port PORT    SimLLM server port (default: 8080)"
+    echo "  --litellm-port PORT   LiteLLM gateway port (default: 4000)"
+    echo "  --prometheus-port     Prometheus metrics port (default: 9091)"
+    echo "  --traffic-config FILE Traffic generator config file (default: traffic.yaml)"
+    echo "  -h, --help            Show this help message"
     echo ""
     echo "Examples:"
-    echo "  $0                           # Run with defaults"
-    echo "  $0 --scenario load-spike     # Run load spike scenario"
-    echo "  $0 --tui --duration 10m      # Run with TUI for 10 minutes"
+    echo "  $0                                    # Run with defaults"
+    echo "  $0 --scenario load-spike              # Run load spike scenario"
+    echo "  $0 --tui --duration 10m               # Run with TUI for 10 minutes"
+    echo "  $0 --scenario routing-stress --tui --workers 4 \\  # Routing stress test"
+    echo "     --traffic-config examples/demo/traffic-stress.yaml"
 }
 
 # Cleanup function
@@ -194,19 +208,21 @@ start_simllm() {
     exit 1
 }
 
-# Start LiteLLM gateway
+# Start LiteLLM gateway with multiple workers
 start_litellm() {
-    info "Starting LiteLLM gateway on port ${LITELLM_PORT}..."
+    info "Starting LiteLLM gateway on port ${LITELLM_PORT} with ${WORKERS} workers..."
 
     source "${VENV_DIR}/bin/activate"
 
+    # Use litellm CLI with --num_workers for multi-worker support
     litellm \
         --config "${EXAMPLES_DIR}/litellm_config.yaml" \
-        --port "$LITELLM_PORT" \
+        --port "${LITELLM_PORT}" \
+        --num_workers "$WORKERS" \
         > "${LOG_DIR}/litellm.log" 2>&1 &
 
     LITELLM_PID=$!
-    info "LiteLLM started (PID: $LITELLM_PID)"
+    info "LiteLLM started (master PID: $LITELLM_PID, workers: $WORKERS)"
 
     deactivate
 
@@ -236,9 +252,16 @@ start_traffic() {
         TUI_FLAG="--tui"
     fi
 
+    # Use custom traffic config if provided, otherwise default
+    local CONFIG_FILE="${EXAMPLES_DIR}/traffic.yaml"
+    if [ -n "$TRAFFIC_CONFIG" ]; then
+        CONFIG_FILE="${TRAFFIC_CONFIG}"
+        info "  Config: ${CONFIG_FILE}"
+    fi
+
     # Build traffic generator command
     local TRAFFIC_CMD="${PROJECT_ROOT}/target/release/simllm-traffic \
-        --config ${EXAMPLES_DIR}/traffic.yaml \
+        --config ${CONFIG_FILE} \
         --gateway-url http://localhost:${LITELLM_PORT} \
         --scenario ${SCENARIO} \
         --duration ${DURATION} \

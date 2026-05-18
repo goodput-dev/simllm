@@ -9,6 +9,7 @@ pub fn get_builtin_scenario(name: &str) -> Option<ScenarioConfig> {
         "ramp-up" => Some(ramp_up_scenario()),
         "load-spike" => Some(load_spike_scenario()),
         "fallback-test" => Some(fallback_test_scenario()),
+        "routing-stress" => Some(routing_stress_scenario()),
         _ => None,
     }
 }
@@ -135,5 +136,54 @@ fn fallback_test_scenario() -> ScenarioConfig {
         ],
         warmup: Some(DurationSpec::String("1m".to_string())),
         cooldown: Some(DurationSpec::String("30s".to_string())),
+    }
+}
+
+/// Routing stress test scenario - high load to exercise LiteLLM routing
+///
+/// Designed to stress test gateway routing mechanics:
+/// - High concurrency (30 users vs 12 in steady-state)
+/// - Short think times (generates ~10-15 RPS vs 0.3)
+/// - Triggers rate limit routing decisions
+/// - Tests fallback chains under load
+fn routing_stress_scenario() -> ScenarioConfig {
+    ScenarioConfig {
+        name: "routing-stress".to_string(),
+        duration: DurationSpec::String("5m".to_string()),
+        phases: vec![
+            // Quick ramp to full load
+            PhaseConfig {
+                name: "ramp".to_string(),
+                duration: DurationSpec::String("30s".to_string()),
+                target_rps: Some(15.0),
+                target_concurrency: Some(30),
+                ramp: Some(RampConfig {
+                    ramp_type: RampType::Linear,
+                    duration: DurationSpec::String("30s".to_string()),
+                }),
+            },
+            // Sustained high load
+            PhaseConfig {
+                name: "stress".to_string(),
+                duration: DurationSpec::String("4m".to_string()),
+                target_rps: Some(15.0),
+                target_concurrency: Some(30),
+                ramp: None,
+            },
+            // Brief cooldown
+            PhaseConfig {
+                name: "cooldown".to_string(),
+                duration: DurationSpec::String("30s".to_string()),
+                target_rps: Some(5.0),
+                target_concurrency: Some(10),
+                ramp: Some(RampConfig {
+                    ramp_type: RampType::Linear,
+                    duration: DurationSpec::String("30s".to_string()),
+                }),
+            },
+        ],
+        events: vec![],
+        warmup: None, // No warmup - immediate load
+        cooldown: None,
     }
 }

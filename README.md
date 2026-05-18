@@ -165,19 +165,36 @@ Simulates realistic user behavior:
 # Specific scenario
 ./scripts/run-demo.sh --scenario fallback-test --duration 5m
 
-# Custom ports
-./scripts/run-demo.sh --simllm-port 8081 --litellm-port 4001
+# High-load routing stress test
+./scripts/run-demo.sh --tui --scenario routing-stress \
+    --traffic-config examples/demo/traffic-stress.yaml
+
+# Custom worker count and ports
+./scripts/run-demo.sh --workers 4 --simllm-port 8081 --litellm-port 4001
 ```
+
+### Demo Script Options
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--scenario NAME` | Scenario to run | `steady-state` |
+| `--duration TIME` | Test duration (e.g., "5m", "10m") | `5m` |
+| `--tui` | Enable TUI dashboard | disabled |
+| `--workers N` | Number of LiteLLM workers | `4` |
+| `--traffic-config FILE` | Custom traffic config file | `traffic.yaml` |
+| `--simllm-port PORT` | SimLLM server port | `8080` |
+| `--litellm-port PORT` | LiteLLM gateway port | `4000` |
+| `--prometheus-port PORT` | Prometheus metrics port | `9091` |
 
 ### Available Scenarios
 
-| Scenario | Description |
-|----------|-------------|
-| `steady-state` | Constant load for baseline measurement |
-| `ramp-up` | Gradual increase from 10% to 100% load |
-| `load-spike` | Normal → 3x spike for 30s → recovery |
-| `fallback-test` | Routes traffic to error-prone model |
-| `chaos` | Random failures and latency injection |
+| Scenario | Description | RPS | Duration |
+|----------|-------------|-----|----------|
+| `steady-state` | Constant load for baseline measurement | ~0.3 | 10m |
+| `ramp-up` | Gradual increase from 10% to 100% load | 0→100 | 15m |
+| `load-spike` | Normal → 5x spike → recovery | 30→150 | 15m |
+| `fallback-test` | Inject model failures to test fallbacks | ~40 | 10m |
+| `routing-stress` | High concurrency to stress gateway routing | ~15 | 5m |
 
 ## Configuration Reference
 
@@ -226,17 +243,35 @@ observability:
 
 ```yaml
 model_list:
-  - model_name: "gpt-4"
+  # Multiple deployments per model for routing stress testing
+  - model_name: gpt-4
     litellm_params:
-      model: "openai/gpt-4"
-      api_base: "http://localhost:8080/v1"
-      api_key: "sk-simllm"
+      model: gpt-4                          # Must match SimLLM profile name
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 10                               # Rate limit for routing decisions
+    model_info:
+      id: gpt4-low
+
+  - model_name: gpt-4
+    litellm_params:
+      model: gpt-4
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
+      rpm: 30
+    model_info:
+      id: gpt4-high
 
 router_settings:
-  routing_strategy: "simple-shuffle"
+  routing_strategy: simple-shuffle          # Weighted by capacity
+  enable_pre_call_check: true               # Check rate limits before call
   num_retries: 2
+  allowed_fails: 3
+  cooldown_time: 30
+
+litellm_settings:
   fallbacks:
-    - gpt-4: ["gpt-4o-mini", "claude-3-sonnet"]
+    - gpt-4: [gpt-4o-mini, claude-3-sonnet]
 ```
 
 ### Traffic Generator (`traffic.yaml`)
@@ -329,20 +364,34 @@ simllm-traffic --help
 
 ### TUI Dashboard
 
+The TUI provides real-time visibility into traffic, per-model stats, and gateway health:
+
 ```
-┌─ SimLLM Traffic Demo ──────────────────────────────────────────────────────┐
-│ Duration: 05:23 / 10:00  │  Phase: steady  │  Scenario: load-spike         │
-├─ Traffic Stats ────────────────────────┬─ Gateway (LiteLLM) ───────────────┤
-│  RPS: 47.2      Active: 12             │  Memory: 523 MB (RSS)              │
-│  Total: 2,847   Success: 99.2%         │  CPU: 34.2%                        │
-│  TTFT p50: 425ms  p95: 2.1s            │  Threads: 8                        │
-│  Latency p50: 1.2s  p95: 4.8s          │  Response p50: 1.2s                │
-├─ Model Distribution ───────────────────┼─ RPS History ──────────────────────┤
-│  gpt-4:        ████████░░ 42%          │  50 ┤       ╭────╮                 │
-│  gpt-4o-mini:  ██████░░░░ 35%          │  25 ┤  ╭────╯    ╰────             │
-│  claude-3:     ████░░░░░░ 23%          │   0 ┴──┴───────────────►           │
-└─ [q] Quit  [p] Pause  [r] Reset ───────┴────────────────────────────────────┘
+┌─ SimLLM Traffic Demo ─────────────────────────────────────────────────────────────┐
+│ Scenario: routing-stress  │  02:34 / 05:00                                        │
+├─────────────────────────────────────────────────────────────────────────── Progress
+│ ████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  51%                           │
+├─ Traffic Stats ────────────┬─ Model Stats ──────────┬─ Gateway (LiteLLM) ──────────┤
+│  RPS: 12.4   Users: 30     │  gpt-4        847 (58%)│  Workers: 4                  │
+│  In-flight: 8  Success: 97%│  gpt-4o-mini  412 (28%)│  Memory: 482 MB              │
+│  Total: 1,459              │  claude-3     198 (14%)│  CPU: 45.2%                  │
+│                            │                        │  Threads: 16  FDs: 124       │
+│  TTFT p50: 425ms p95: 2.1s │                        │                              │
+│  Lat p50: 1.2s p95: 4.8s   │                        │  Resp p50: 1.2s              │
+│  Tokens/s: 892             │                        │  Resp p95: 4.8s              │
+├─ RPS History ──────────────┴────────────────────────┴──────────────────────────────┤
+│  ▁▂▃▄▅▆▇█▇▆▅▅▆▇██▇▆▅▄▅▆▇█▇▆▅▄▃▄▅▆▇█▇▆▅▄▃▂▃▄▅▆                                    │
+├─ Errors ───────────────────────────────────────────────────────────────────────────┤
+│  429: 12  |  500: 3  |  503: 1                                                     │
+└─ [q] Quit  [p] Pause  [e] Export ──────────────────────────────────────────────────┘
 ```
+
+**Dashboard sections:**
+- **Traffic Stats**: RPS, concurrent users, in-flight requests, latency percentiles
+- **Model Stats**: Per-model request counts and distribution with error highlighting
+- **Gateway Stats**: Worker count, memory, CPU, threads, file descriptors
+- **RPS History**: Sparkline showing request rate over time
+- **Errors**: Breakdown of error codes (429, 500, 503, etc.)
 
 ## Monitoring & Observability
 
@@ -504,10 +553,11 @@ profiles:
 2. Add routing in `litellm_config.yaml`:
 ```yaml
 model_list:
-  - model_name: "my-new-model"
+  - model_name: my-new-model
     litellm_params:
-      model: "openai/my-new-model"
-      api_base: "http://localhost:8080/v1"
+      model: my-new-model               # Must match SimLLM profile name exactly
+      api_base: http://localhost:8080/v1
+      api_key: sk-simllm-demo
 ```
 
 ### Adding a New Traffic Scenario
