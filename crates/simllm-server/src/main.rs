@@ -6,6 +6,9 @@ use clap::{Parser, Subcommand};
 use tower_http::trace::TraceLayer;
 use tracing::info;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use simllm_core::config::load_config;
 use simllm_store::Store;
 use simllm_server::{routes, state::AppState};
@@ -25,6 +28,10 @@ enum Commands {
     Serve(ServeArgs),
     /// Run load testing benchmark
     Bench(simllm_bench::BenchArgs),
+    /// Fit a profile from trace data
+    Fit(FitArgs),
+    /// Run capture proxy to learn from production traffic
+    Proxy(ProxyArgs),
 }
 
 #[derive(Parser, Debug)]
@@ -42,6 +49,48 @@ struct ServeArgs {
     storage: Option<String>,
 }
 
+#[derive(Parser, Debug)]
+struct FitArgs {
+    /// Input trace file (JSON or CSV)
+    #[arg(short, long)]
+    input: PathBuf,
+
+    /// Output profile file (YAML)
+    #[arg(short, long)]
+    output: PathBuf,
+
+    /// Filter traces by model name
+    #[arg(long)]
+    model: Option<String>,
+
+    /// Name for the fitted profile
+    #[arg(long, default_value = "fitted_profile")]
+    name: String,
+
+    /// Minimum samples required for fitting
+    #[arg(long, default_value = "30")]
+    min_samples: usize,
+}
+
+#[derive(Parser, Debug)]
+struct ProxyArgs {
+    /// Upstream LLM API URL
+    #[arg(long)]
+    upstream: String,
+
+    /// Address to listen on
+    #[arg(long, default_value = "0.0.0.0:8080")]
+    listen: String,
+
+    /// Output file for captured traces (JSON)
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+
+    /// API key to pass to upstream
+    #[arg(long, env = "LLM_API_KEY")]
+    api_key: Option<String>,
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
@@ -49,6 +98,8 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Some(Commands::Serve(args)) => run_serve(args).await,
         Some(Commands::Bench(args)) => run_bench(args).await,
+        Some(Commands::Fit(args)) => run_fit(args).await,
+        Some(Commands::Proxy(args)) => run_proxy(args).await,
         // Default to serve with default args for backwards compatibility
         None => run_serve(ServeArgs {
             config: PathBuf::from("simllm.yaml"),
@@ -83,6 +134,8 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
         // OpenAI-compatible endpoints
         .route("/v1/chat/completions", post(routes::chat_completions))
         .route("/v1/models", get(routes::list_models))
+        // Anthropic-compatible endpoints
+        .route("/v1/messages", post(routes::messages))
         // Health endpoints
         .route("/health", get(routes::health_check))
         .route("/ready", get(routes::readiness_check))
@@ -110,6 +163,7 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
     info!("SimLLM server listening on {}", addr);
     info!("Endpoints:");
     info!("  POST /v1/chat/completions  - OpenAI-compatible chat completions");
+    info!("  POST /v1/messages          - Anthropic-compatible messages");
     info!("  GET  /v1/models            - List available models");
     info!("  GET  /health               - Health check");
     info!("  GET  /metrics              - Prometheus metrics");
@@ -141,4 +195,123 @@ async fn run_bench(args: simllm_bench::BenchArgs) -> anyhow::Result<()> {
         .init();
 
     simllm_bench::run_bench(args).await
+}
+
+async fn run_fit(args: FitArgs) -> anyhow::Result<()> {
+    use simllm_fitter::{parser, ProfileFitter, FitterConfig, DistributionSelectionMode};
+
+    // Initialize tracing
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env()
+                .add_directive(tracing::Level::INFO.into())
+        )
+        .init();
+
+    info!("Loading traces from {:?}", args.input);
+
+    // Parse input file
+    let mut dataset = parser::parse_file(&args.input)?;
+
+    info!("Loaded {} traces", dataset.traces.len());
+
+    // Filter by model if specified
+    if let Some(model) = &args.model {
+        dataset = dataset.filter_by_model(model);
+        info!("Filtered to {} traces for model '{}'", dataset.traces.len(), model);
+    }
+
+    // Create fitter with config
+    let config = FitterConfig {
+        min_samples: args.min_samples,
+        distribution_selection: DistributionSelectionMode::Auto,
+        confidence_level: 0.95,
+    };
+    let fitter = ProfileFitter::with_config(config);
+
+    // Fit profile
+    info!("Fitting profile...");
+    let profile = fitter.fit_profile(&dataset, &args.name)?;
+
+    // Serialize to YAML
+    let yaml = serde_yaml::to_string(&profile)?;
+
+    // Write output
+    std::fs::write(&args.output, yaml)?;
+
+    info!("Profile written to {:?}", args.output);
+    info!("Profile summary:");
+    info!("  Name: {}", profile.name);
+    info!("  TTFT: {:?}", profile.latency.ttft_ms.dist);
+    info!("  ITL: {:?}", profile.latency.itl_ms.dist);
+    info!("  Output tokens: {:?}", profile.tokens.output_len_tokens);
+
+    Ok(())
+}
+
+async fn run_proxy(args: ProxyArgs) -> anyhow::Result<()> {
+    use simllm_proxy::{ProxyConfig, CaptureProxy, config::TraceOutput};
+
+    // Initialize tracing
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env()
+                .add_directive(tracing::Level::INFO.into())
+        )
+        .init();
+
+    info!("Starting capture proxy");
+    info!("  Upstream: {}", args.upstream);
+    info!("  Listen: {}", args.listen);
+
+    let trace_output = match &args.output {
+        Some(path) => {
+            info!("  Output: {:?}", path);
+            TraceOutput::File(path.clone())
+        }
+        None => {
+            info!("  Output: memory (use /proxy/traces to retrieve)");
+            TraceOutput::Memory
+        }
+    };
+
+    let config = ProxyConfig {
+        listen: args.listen.clone(),
+        upstream_url: args.upstream,
+        trace_output,
+        capture_streaming: true,
+        api_key: args.api_key,
+    };
+
+    let proxy = CaptureProxy::new(config);
+    let collector = proxy.collector();
+    let app = proxy.router();
+
+    let addr: SocketAddr = args.listen.parse()?;
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+
+    info!("Capture proxy listening on {}", addr);
+    info!("Endpoints:");
+    info!("  POST /v1/chat/completions  - Proxied OpenAI chat");
+    info!("  POST /v1/messages          - Proxied Anthropic messages");
+    info!("  GET  /proxy/traces         - Get captured traces");
+    info!("  POST /proxy/flush          - Flush traces to file");
+
+    // Handle shutdown
+    let shutdown = async move {
+        tokio::signal::ctrl_c().await.ok();
+        info!("Shutting down...");
+
+        // Flush traces on shutdown
+        if let Err(e) = collector.flush() {
+            tracing::warn!("Failed to flush traces: {}", e);
+        }
+        info!("Captured {} traces total", collector.trace_count());
+    };
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await?;
+
+    Ok(())
 }
