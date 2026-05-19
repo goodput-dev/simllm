@@ -21,6 +21,7 @@ TUI_ENABLED=false
 PROMETHEUS_PORT=9091
 TRAFFIC_CONFIG=""
 WORKERS=4
+GATEWAY_VARIANT="litellm"  # Options: litellm, fast-litellm
 
 # PIDs for cleanup
 SIMLLM_PID=""
@@ -82,6 +83,10 @@ parse_args() {
                 WORKERS="$2"
                 shift 2
                 ;;
+            --gateway)
+                GATEWAY_VARIANT="$2"
+                shift 2
+                ;;
             -h|--help)
                 print_help
                 exit 0
@@ -104,6 +109,7 @@ print_help() {
     echo "  --duration TIME       Duration of the test (default: 5m)"
     echo "  --tui                 Enable TUI dashboard"
     echo "  --workers N           Number of LiteLLM gunicorn workers (default: 4)"
+    echo "  --gateway VARIANT     Gateway variant: litellm (default) or fast-litellm"
     echo "  --simllm-port PORT    SimLLM server port (default: 8080)"
     echo "  --litellm-port PORT   LiteLLM gateway port (default: 4000)"
     echo "  --prometheus-port     Prometheus metrics port (default: 9091)"
@@ -211,15 +217,37 @@ start_simllm() {
 # Start LiteLLM gateway with multiple workers
 start_litellm() {
     info "Starting LiteLLM gateway on port ${LITELLM_PORT} with ${WORKERS} workers..."
+    info "  Gateway variant: ${GATEWAY_VARIANT}"
 
     source "${VENV_DIR}/bin/activate"
 
-    # Use litellm CLI with --num_workers for multi-worker support
-    litellm \
-        --config "${EXAMPLES_DIR}/litellm_config.yaml" \
-        --port "${LITELLM_PORT}" \
-        --num_workers "$WORKERS" \
-        > "${LOG_DIR}/litellm.log" 2>&1 &
+    case "$GATEWAY_VARIANT" in
+        litellm)
+            # Standard LiteLLM CLI
+            litellm \
+                --config "${EXAMPLES_DIR}/litellm_config.yaml" \
+                --port "${LITELLM_PORT}" \
+                --num_workers "$WORKERS" \
+                > "${LOG_DIR}/litellm.log" 2>&1 &
+            ;;
+        fast-litellm)
+            # Fast-LiteLLM via gunicorn
+            export LITELLM_CONFIG_FILE_PATH="${EXAMPLES_DIR}/litellm_config.yaml"
+            gunicorn \
+                "fast_litellm_app:app" \
+                --chdir "${EXAMPLES_DIR}" \
+                --preload \
+                -w "$WORKERS" \
+                -k uvicorn.workers.UvicornWorker \
+                -b "0.0.0.0:${LITELLM_PORT}" \
+                > "${LOG_DIR}/litellm.log" 2>&1 &
+            ;;
+        *)
+            error "Unknown gateway variant: ${GATEWAY_VARIANT}"
+            error "Supported variants: litellm, fast-litellm"
+            exit 1
+            ;;
+    esac
 
     LITELLM_PID=$!
     info "LiteLLM started (master PID: $LITELLM_PID, workers: $WORKERS)"
@@ -294,7 +322,7 @@ print_status() {
     echo ""
     echo "Services:"
     echo "  SimLLM:    http://localhost:${SIMLLM_PORT}"
-    echo "  LiteLLM:   http://localhost:${LITELLM_PORT}"
+    echo "  Gateway:   http://localhost:${LITELLM_PORT} (${GATEWAY_VARIANT})"
     echo "  Metrics:   http://localhost:${PROMETHEUS_PORT}/metrics"
     echo ""
     echo "Logs:"
