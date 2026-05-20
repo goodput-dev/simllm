@@ -1,0 +1,44 @@
+# cargo-deny configuration — supply-chain gate run in CI (.github/workflows/ci.yml).
+# Advisories (RUSTSEC), license policy, banned crates, source provenance.
+
+[advisories]
+yanked = "deny"
+# Each ignore is a transitive, unmaintained crate with no safe upgrade — justified and
+# tracked, never blanket suppression. (Active vulnerabilities in aws-lc-sys, rustls-webpki,
+# bytes, and rand were FIXED by bumping, not ignored.)
+ignore = [
+    "RUSTSEC-2025-0141",  # bincode 1.3.3 — maintainers declared it complete & ceased dev; used by simllm-ipc/store for internal serialization. Migration to postcord/postcard tracked.
+    "RUSTSEC-2025-0057",  # fxhash — unmaintained; transitive via sled (simllm-store). No safe upgrade.
+    "RUSTSEC-2024-0384",  # instant — unmaintained; transitive via sled -> parking_lot 0.11. No safe upgrade.
+    "RUSTSEC-2024-0436",  # paste — unmaintained; transitive via ratatui (TUI in simllm-bench/traffic). No safe upgrade.
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+    "MPL-2.0",
+    "CC0-1.0",
+    "OpenSSL",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+# First-party workspace crates (simllm-*) don't carry their own license metadata; they
+# are MIT under the workspace. Skip license checks for our own crates.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

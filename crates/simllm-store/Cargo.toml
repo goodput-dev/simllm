@@ -2,6 +2,7 @@
 name = "simllm-store"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 simllm-core = { workspace = true }
