@@ -1,14 +1,21 @@
 # SimLLM
 
-**Synthetic LLM Provider for Gateway Testing**
+**Synthetic LLM Provider for Gateway Testing — signed, dependency-light, fully offline.**
 
-SimLLM is a realism layer for LLM gateways. It acts as a synthetic upstream provider that behaves like real models under load: streaming token timing, refusal and error patterns, cost accounting, and quality degradation. Test your LLM infrastructure without spending money on real providers.
+SimLLM is a realism layer for LLM gateways. It acts as a synthetic upstream provider that behaves like real models under load: streaming token timing, refusal and error patterns, cost accounting, and quality degradation. Test your LLM infrastructure without spending money on real providers — and without installing an unverifiable dependency into your CI.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org/)
+[![Releases: signed + SBOM + SLSA](https://img.shields.io/badge/releases-signed%20%2B%20SBOM%20%2B%20SLSA-success)](docs/PROVENANCE.md)
+[![SLSA Build L2](https://img.shields.io/badge/SLSA-Build_L2-blue)](docs/PROVENANCE.md#slsa-level)
+[![Security policy](https://img.shields.io/badge/security-policy-informational)](SECURITY.md)
+
+> The trustworthy companion to [UltraLLM](https://github.com/cognisoc/ultrallm): a synthetic upstream you can drop into CI and air-gapped test environments with confidence. A single signed Rust binary, **no telemetry, no external calls** (it generates responses locally), with cosign-signed releases, a published SBOM, and SLSA build provenance — so your *test* infrastructure isn't a supply-chain blind spot. See [SECURITY.md](SECURITY.md).
 
 ## Table of Contents
 
 - [Why SimLLM](#why-simllm)
+- [Trust & Supply Chain](#trust--supply-chain)
 - [Features](#features)
 - [Architecture](#architecture)
 - [Quick Start](#quick-start)
@@ -34,6 +41,19 @@ LLM infrastructure breaks in ways that ordinary HTTP mocks cannot simulate:
 | Structured output failures under stress | Quality degradation modeling |
 
 **Zero real tokens spent. Full realism achieved.**
+
+## Trust & Supply Chain
+
+Test doubles get installed straight into CI and developer machines, so they are a supply-chain entry point — exactly the path exploited in the March-2026 LLM-proxy compromise. SimLLM is built to be a dependency you can *verify*, not just trust:
+
+| Property | How |
+|---|---|
+| **Signed, attested releases** | cosign-signed binaries, CycloneDX SBOM, SLSA build provenance, Rekor transparency log — verify before installing ([docs/PROVENANCE.md](docs/PROVENANCE.md)) |
+| **Single dependency-light binary** | one signed Rust binary; no interpreted dependency tree to compromise |
+| **No phone-home, offline by design** | synthetic responses are generated locally — SimLLM never calls an external provider or telemetry endpoint; runs air-gapped out of the box |
+| **Supply-chain gating in CI** | `cargo-deny` (RUSTSEC advisories + license allow-list + source provenance) and OpenSSF Scorecard |
+
+This mirrors the trust posture of its companion gateway, [UltraLLM](https://github.com/cognisoc/ultrallm) — see [SECURITY.md](SECURITY.md).
 
 ## Features
 
