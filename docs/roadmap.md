@@ -41,3 +41,11 @@ This roadmap is gateway-first and focused on maximum realism. Phases are ordered
 
 - Anthropic-style messages and streaming semantics
 - Multi-provider profile composition per gateway policy
+
+## Credibility & endorsements (free, earned)
+
+Cheap, legitimate signals that make the trust narrative independently checkable. **Implemented:** OpenSSF Scorecard, cargo-deny, CodeQL, Dependabot, SLSA Build L2 provenance (see [COMPLIANCE_OSSF.md](COMPLIANCE_OSSF.md)).
+
+- **Manual one-time (free):** register at [bestpractices.dev](https://www.bestpractices.dev) for the OpenSSF Best Practices badge; enable branch protection + signed commits + code scanning in repo settings (raises Scorecard).
+- **Listings:** submit to LF AI & Data / CNCF Landscape (unlocks the CLOMonitor health badge); relevant `awesome-*` lists.
+- **Guardrail:** never display a certification not held — every badge here is earned/automated or a clearly-labelled self-assessment.
