@@ -1,530 +1,380 @@
 # Configuration Schema
 
-Complete YAML configuration reference.
+Complete YAML configuration reference, derived from the `Config` struct in
+`simllm-core` (`crates/simllm-core/src/config/`).
 
 ## Schema Overview
 
 ```yaml
-server:
-  listen: string           # Server address
-  seed: integer           # Random seed (optional)
-  storage: string         # Storage path (optional)
+server:                   # Required
+  listen: string          # Bind address, e.g. "0.0.0.0:8080"
+  seed: integer           # Optional u64 seed for determinism
 
-profiles:                 # List of provider profiles
+profiles:                 # Required: list of provider profiles
   - name: string
+    protocol: string      # "openai" or "anthropic"
+    model_family: string  # Optional free-form label
     latency: LatencyConfig
-    tokens: TokenConfig
-    errors: ErrorConfig
-    quality: QualityConfig
-    pricing: PricingConfig
-    streaming: StreamingConfig
+    tokens: TokensConfig
+    streaming: StreamingConfig    # Optional
+    errors: ErrorsConfig          # Optional
+    quality: QualityConfig        # Optional
+    pricing: PricingConfig        # Optional
 
-bots:                     # List of bot types
+bots:                     # Required: list of bot archetypes
   - name: string
-    weight: number
-    overrides: ProfileOverrides
+    weight: number        # All weights must sum to 1.0
+    prompt_set: string    # Required
+    turns: Distribution            # Optional
+    output_len_tokens: Distribution # Optional
+    tool_call_rate: number          # Optional, 0..1
+    structured_output_rate: number  # Optional, 0..1
+    refusal_bias: number            # Optional multiplier
 
-observability:
-  otel: OTelConfig
+observability:            # Optional (defaults to none)
+  otel: OtelConfig
   prometheus: PrometheusConfig
+
+storage:                  # Optional (top-level section)
+  path: string            # Default "./simllm_data"
 ```
 
 ## Server
 
 ### server.listen
 
-Server bind address.
+Server bind address (`host:port`).
 
 ```yaml
 server:
   listen: "0.0.0.0:8080"    # All interfaces
-  listen: "127.0.0.1:8080"  # Localhost only
-  listen: "[::]:8080"       # IPv6
+  # listen: "127.0.0.1:8080"  # Localhost only
+  # listen: "[::]:8080"       # IPv6
 ```
 
-**Type**: string
-**Default**: `0.0.0.0:8080`
-**Required**: No
+| | |
+|---|---|
+| Type | string |
+| Required | Yes |
+| CLI override | `--listen` |
 
 ### server.seed
 
-Random seed for deterministic behavior.
+Random seed for deterministic behavior. When omitted, a seed is derived from the system
+clock at startup.
 
 ```yaml
 server:
   seed: 42
 ```
 
-**Type**: integer (u64)
-**Default**: Random
-**Required**: No
+| | |
+|---|---|
+| Type | integer (u64) |
+| Required | No |
+| Default | system-time-derived |
 
-### server.storage
-
-Path for data persistence.
-
-```yaml
-server:
-  storage: "./simllm_data"
-  storage: "/var/lib/simllm"
-```
-
-**Type**: string (path)
-**Default**: `./simllm_data`
-**Required**: No
+!!! note "Storage is a top-level section"
+    Storage is configured under the top-level `storage:` key, **not** under `server:`.
+    See [storage](#storage) below.
 
 ## Profiles
 
+A profile defines how SimLLM behaves when serving a given model. Profiles are matched by
+the request's `model` field; if no profile matches, the **first** profile is used as the
+default.
+
 ### profiles[].name
 
-Profile identifier, matched against model name in requests.
+Profile identifier, matched against the model name in requests.
+
+| | |
+|---|---|
+| Type | string |
+| Required | Yes |
+
+### profiles[].protocol
+
+Wire protocol for this profile.
 
 ```yaml
-profiles:
-  - name: gpt-4o
-  - name: gpt-4o-mini
+protocol: openai      # /v1/chat/completions
+# protocol: anthropic # /v1/messages
 ```
 
-**Type**: string
-**Required**: Yes
+| | |
+|---|---|
+| Type | string |
+| Required | Yes |
+
+### profiles[].model_family
+
+Optional free-form grouping label (e.g. `chat`). Surfaced in `/artifacts/models`.
+
+| | |
+|---|---|
+| Type | string |
+| Required | No |
 
 ### profiles[].latency
 
-Latency timing configuration.
-
-```yaml
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        type: lognormal
-        p50_ms: 200
-        p95_ms: 500
-      itl:
-        type: lognormal
-        p50_ms: 30
-        p95_ms: 80
-```
-
-#### latency.ttft
-
-Time to first token distribution.
+Latency configuration. Both `ttft_ms` and `itl_ms` are required and each is a
+[distribution](#distributions) that may carry an optional `drift` block.
 
 ```yaml
 latency:
-  ttft:
-    # Simple distribution
-    type: lognormal
-    p50_ms: 200
-    p95_ms: 500
-
-    # With load drift
-    base:
-      type: lognormal
-      p50_ms: 200
-      p95_ms: 500
-    under_load:
-      rps_threshold: 100
-      type: lognormal
-      p50_ms: 800
-      p95_ms: 2000
+  ttft_ms:
+    dist: lognormal
+    p50: 420
+    p95: 2400
+    drift:                  # optional load-aware adjustment
+      signal: rps           # "rps" or "queue_depth"
+      points:
+        - { at: 0,   add_ms: 0 }
+        - { at: 200, add_ms: 1200 }
+  itl_ms:
+    dist: normal_pos
+    mean: 28
+    jitter_pct: 35
 ```
 
-#### latency.itl
+| Field | Description |
+|-------|-------------|
+| `ttft_ms` | Time-to-first-token distribution (+ optional `drift`) |
+| `itl_ms` | Inter-token-latency distribution (+ optional `drift`) |
 
-Inter-token latency distribution.
+#### drift
+
+Load-aware adjustment applied on top of a sampled value.
 
 ```yaml
-latency:
-  itl:
-    type: lognormal
-    p50_ms: 30
-    p95_ms: 80
+drift:
+  signal: rps               # "rps" or "queue_depth"
+  points:
+    - { at: 0,   add_ms: 0 }      # latency drift uses add_ms
+    - { at: 200, add_ms: 1200 }
 ```
+
+| Field | Description |
+|-------|-------------|
+| `signal` | `rps` or `queue_depth` |
+| `points[].at` | Signal value at this interpolation point |
+| `points[].add_ms` | Milliseconds added (latency drift) |
+| `points[].prob_add` | Probability added (error-probability drift) |
+
+Values are linearly interpolated between points and clamped to the first/last point
+outside the configured range. Use `add_ms` for `latency.*` drift and `prob_add` for error
+`base_prob` drift.
 
 ### profiles[].tokens
 
-Token count configuration.
-
-```yaml
-profiles:
-  - name: gpt-4o
-    tokens:
-      output:
-        type: lognormal
-        p50: 100
-        p95: 300
-      input_multiplier: 1.0
-      cutoff:
-        type: normal_pos
-        mean: 0.95
-        std: 0.1
-```
-
-#### tokens.output
-
-Output token count distribution.
+Token-count configuration.
 
 ```yaml
 tokens:
-  output:
-    type: lognormal
-    p50: 100
-    p95: 300
+  input_overhead_tokens: 12      # added to estimated input tokens (default 0)
+  output_len_tokens:             # required output-length distribution
+    dist: negbin
+    mean: 260
+    dispersion: 0.35
 ```
 
-#### tokens.input_multiplier
+| Field | Description |
+|-------|-------------|
+| `input_overhead_tokens` | u32 added to the input token estimate (default `0`) |
+| `output_len_tokens` | Required [distribution](#distributions) for output length |
 
-Multiplier for input token estimation.
+### profiles[].streaming
+
+Optional streaming behavior.
 
 ```yaml
-tokens:
-  input_multiplier: 1.2  # Estimate 20% more than message length
+streaming:
+  abort_midstream:
+    probability: 0.004           # chance of a mid-stream abort
+    cutoff_dist:                 # optional: where in the stream to abort (0..1)
+      dist: beta
+      alpha: 2
+      beta: 5
 ```
 
-**Type**: number
-**Default**: 1.0
-
-#### tokens.cutoff
-
-Fraction of potential tokens to generate.
-
-```yaml
-tokens:
-  cutoff:
-    type: beta
-    alpha: 5.0
-    beta: 1.0  # Tends toward 1.0 (full output)
-```
+| Field | Description |
+|-------|-------------|
+| `abort_midstream.probability` | Probability of a mid-stream abort |
+| `abort_midstream.cutoff_dist` | Optional distribution for abort position |
 
 ### profiles[].errors
 
-Error injection configuration.
-
-```yaml
-profiles:
-  - name: gpt-4o
-    errors:
-      rate_limit:
-        rate: 0.05
-        retry_after_ms: 60000
-      server_error:
-        rate: 0.01
-      timeout:
-        rate: 0.02
-        delay_ms: 30000
-      bad_gateway:
-        rate: 0.005
-      unavailable:
-        rate: 0.01
-        retry_after_ms: 30000
-```
-
-#### errors.rate_limit
-
-HTTP 429 rate limit errors.
+Optional error injection. Only HTTP `429`, HTTP `500`, and a `timeout` mode are supported.
 
 ```yaml
 errors:
-  rate_limit:
-    rate: 0.05              # 5% of requests
-    retry_after_ms: 60000   # Retry-After header value
-
-    # With load drift
-    base_rate: 0.01
-    under_load:
-      rps_threshold: 50
-      rate: 0.20
-```
-
-#### errors.server_error
-
-HTTP 500 internal server errors.
-
-```yaml
-errors:
-  server_error:
-    rate: 0.01
-```
-
-#### errors.timeout
-
-Request timeout (connection closed).
-
-```yaml
-errors:
+  http:
+    429:
+      base_prob: 0.002
+      drift:                     # optional, uses prob_add points
+        signal: rps
+        points:
+          - { at: 0,   prob_add: 0 }
+          - { at: 200, prob_add: 0.02 }
+    500:
+      base_prob: 0.001
   timeout:
-    rate: 0.02
-    delay_ms: 30000  # Delay before closing
+    base_prob: 0.0005
+    when: "ttft_ms > 6000"       # optional free-form condition string
 ```
 
-#### errors.bad_gateway
-
-HTTP 502 bad gateway errors.
-
-```yaml
-errors:
-  bad_gateway:
-    rate: 0.005
-```
-
-#### errors.unavailable
-
-HTTP 503 service unavailable errors.
-
-```yaml
-errors:
-  unavailable:
-    rate: 0.01
-    retry_after_ms: 30000
-```
+| Field | Description |
+|-------|-------------|
+| `http.429` | Rate-limit error: `base_prob` (+ optional `drift`) |
+| `http.500` | Server error: `base_prob` (+ optional `drift`) |
+| `timeout.base_prob` | Timeout probability |
+| `timeout.when` | Optional condition string |
 
 ### profiles[].quality
 
-Quality degradation configuration.
-
-```yaml
-profiles:
-  - name: gpt-4o
-    quality:
-      refusal:
-        rate: 0.01
-      truncation:
-        rate: 0.02
-        at_fraction:
-          type: beta
-          alpha: 2.0
-          beta: 5.0
-      repetition:
-        rate: 0.005
-        pattern: loop
-      empty_response:
-        rate: 0.001
-```
-
-#### quality.refusal
-
-Model refuses to respond.
+Optional quality-degradation configuration.
 
 ```yaml
 quality:
   refusal:
-    rate: 0.01  # 1% refusal rate
+    base_prob: 0.002
+  structured_output_invalid_json:
+    base_prob: 0.01
+  degrade_modes:
+    - name: shortened
+      prob: 0.005
+    - name: repetitive
+      prob: 0.003
 ```
 
-#### quality.truncation
-
-Response cut short.
-
-```yaml
-quality:
-  truncation:
-    rate: 0.02
-    at_fraction:
-      type: beta
-      alpha: 2.0
-      beta: 5.0  # Truncates early
-```
-
-#### quality.repetition
-
-Response contains repetition.
-
-```yaml
-quality:
-  repetition:
-    rate: 0.005
-    pattern: loop  # or "stutter"
-```
-
-#### quality.empty_response
-
-Empty response returned.
-
-```yaml
-quality:
-  empty_response:
-    rate: 0.001
-```
+| Field | Description |
+|-------|-------------|
+| `refusal.base_prob` | Probability the model refuses |
+| `structured_output_invalid_json.base_prob` | Probability of malformed JSON |
+| `degrade_modes[]` | List of `{ name, prob }` degradation modes |
 
 ### profiles[].pricing
 
-Cost calculation configuration.
+Optional cost-accounting configuration.
 
 ```yaml
-profiles:
-  - name: gpt-4o
-    pricing:
-      input_per_1k: 0.01   # $0.01 per 1K input tokens
-      output_per_1k: 0.03  # $0.03 per 1K output tokens
+pricing:
+  input_per_1k: 0.01
+  output_per_1k: 0.03
 ```
 
-### profiles[].streaming
-
-Streaming behavior configuration.
-
-```yaml
-profiles:
-  - name: gpt-4o
-    streaming:
-      abort_rate: 0.05
-      abort_after:
-        type: beta
-        alpha: 2.0
-        beta: 5.0
-      tokens_per_chunk:
-        type: constant
-        value: 1
-```
-
-#### streaming.abort_rate
-
-Probability of mid-stream abort.
-
-```yaml
-streaming:
-  abort_rate: 0.05  # 5% abort rate
-```
-
-#### streaming.abort_after
-
-Position in stream where abort occurs (0-1).
-
-```yaml
-streaming:
-  abort_after:
-    type: beta
-    alpha: 2.0
-    beta: 5.0  # Aborts early
-```
-
-#### streaming.tokens_per_chunk
-
-Tokens per SSE chunk.
-
-```yaml
-streaming:
-  tokens_per_chunk:
-    type: constant
-    value: 1  # One token per chunk
-```
+| Field | Description |
+|-------|-------------|
+| `input_per_1k` | USD per 1K input tokens |
+| `output_per_1k` | USD per 1K output tokens |
 
 ## Distributions
 
+Distributions are tagged by the `dist` field. The available variants are:
+
 ### lognormal
 
-Log-normal distribution specified by percentiles.
+Specified by percentiles. Used for TTFT.
 
 ```yaml
-type: lognormal
-p50_ms: 200  # Median
-p95_ms: 500  # 95th percentile
+dist: lognormal
+p50: 420      # median
+p95: 2400     # 95th percentile (must be > p50)
 ```
 
 ### gamma
 
-Gamma distribution.
-
 ```yaml
-type: gamma
+dist: gamma
 shape: 2.0
-scale: 100.0
+scale: 200.0
 ```
 
 ### normal_pos
 
-Positive normal distribution (values < 0 resampled).
+Normal distribution clipped to non-negative values. Used for ITL.
 
 ```yaml
-type: normal_pos
-mean: 0.95
-std: 0.1
+dist: normal_pos
+mean: 28
+jitter_pct: 35   # std dev = mean * jitter_pct / 100, range 0..100
 ```
 
 ### negbin
 
-Negative binomial distribution (discrete).
+Negative binomial (over-dispersed integer counts). Used for token counts and turn counts.
 
 ```yaml
-type: negbin
-r: 5
-p: 0.3
+dist: negbin
+mean: 260
+dispersion: 0.35
 ```
 
 ### beta
 
-Beta distribution (values 0-1).
+Bounded `[0, 1]` distribution. Used for stream-abort cutoff position.
 
 ```yaml
-type: beta
+dist: beta
 alpha: 2.0
 beta: 5.0
 ```
 
-### constant
-
-Fixed value (no randomness).
-
-```yaml
-type: constant
-value: 100
-value_ms: 200  # For time values
-```
-
 ## Bots
+
+Bots are user-defined request archetypes selected by weight on each request.
 
 ### bots[].name
 
-Bot type identifier.
-
-```yaml
-bots:
-  - name: helpdesk
-  - name: analyst
-```
-
-**Type**: string
-**Required**: Yes
+| | |
+|---|---|
+| Type | string |
+| Required | Yes |
 
 ### bots[].weight
 
-Selection weight for weighted random choice.
+Selection weight. **All bot weights must sum to 1.0** (validated within ±0.01 at startup);
+each must be in `0.0`–`1.0`. Weights are not auto-normalized.
 
-```yaml
-bots:
-  - name: helpdesk
-    weight: 0.5   # 50%
-  - name: analyst
-    weight: 0.3   # 30%
-  - name: tool_user
-    weight: 0.2   # 20%
-```
+| | |
+|---|---|
+| Type | number |
+| Required | Yes |
 
-**Type**: number (0-1)
-**Required**: Yes
+### bots[].prompt_set
 
-### bots[].overrides
+Prompt-set identifier (free-form string, e.g. `helpdesk`, `tool_calls`, `long_context`).
 
-Profile overrides when this bot is selected.
+| | |
+|---|---|
+| Type | string |
+| Required | Yes |
 
-```yaml
-bots:
-  - name: verbose_bot
-    weight: 0.1
-    overrides:
-      tokens:
-        output:
-          type: lognormal
-          p50: 500
-          p95: 1000
-```
+### bots[].turns
+
+Optional per-conversation turn-count [distribution](#distributions).
+
+### bots[].output_len_tokens
+
+Optional output-length [distribution](#distributions) overriding the profile default.
+
+### bots[].tool_call_rate
+
+Optional probability (`0.0`–`1.0`) of including tool/function calls.
+
+### bots[].structured_output_rate
+
+Optional probability (`0.0`–`1.0`) of requesting structured (JSON) output.
+
+### bots[].refusal_bias
+
+Optional multiplier applied to the profile's `quality.refusal.base_prob`. Defaults to `1.0`.
 
 ## Observability
 
 ### observability.otel
 
-OpenTelemetry configuration.
-
 ```yaml
 observability:
   otel:
@@ -532,135 +382,121 @@ observability:
     endpoint: http://otel-collector:4318
 ```
 
-#### otel.enabled
-
-Enable/disable OpenTelemetry tracing.
-
-**Type**: boolean
-**Default**: false
-
-#### otel.endpoint
-
-OTLP HTTP endpoint URL.
-
-**Type**: string
-**Required**: When enabled
+| Field | Type | Notes |
+|-------|------|-------|
+| `enabled` | boolean | Required when `otel` is present |
+| `endpoint` | string | OTLP endpoint (gRPC/tonic exporter) |
 
 ### observability.prometheus
-
-Prometheus metrics configuration.
 
 ```yaml
 observability:
   prometheus:
     enabled: true
+    listen: 0.0.0.0:9090
 ```
 
-#### prometheus.enabled
+| Field | Type | Notes |
+|-------|------|-------|
+| `enabled` | boolean | Required when `prometheus` is present |
+| `listen` | string | Listen address for the exporter |
 
-Enable/disable Prometheus metrics endpoint.
+!!! note "Metrics endpoint"
+    When Prometheus is enabled, metrics are also served on the main HTTP port at `/metrics`.
 
-**Type**: boolean
-**Default**: false
+## Storage
+
+Top-level section for the persistent store.
+
+```yaml
+storage:
+  path: ./simllm_data    # default
+```
+
+| Field | Type | Default | CLI override |
+|-------|------|---------|--------------|
+| `path` | string | `./simllm_data` | `--storage` |
 
 ## Complete Example
 
 ```yaml
 server:
-  listen: "0.0.0.0:8080"
+  listen: 0.0.0.0:8080
   seed: 42
-  storage: "./simllm_data"
 
 profiles:
-  - name: gpt-4o
+  - name: openai_like_v1
+    protocol: openai
+    model_family: chat
     latency:
-      ttft:
-        base:
-          type: lognormal
-          p50_ms: 200
-          p95_ms: 500
-        under_load:
-          rps_threshold: 100
-          type: lognormal
-          p50_ms: 800
-          p95_ms: 2000
-      itl:
-        type: lognormal
-        p50_ms: 30
-        p95_ms: 80
-
+      ttft_ms:
+        dist: lognormal
+        p50: 420
+        p95: 2400
+        drift:
+          signal: rps
+          points:
+            - { at: 0,   add_ms: 0 }
+            - { at: 200, add_ms: 1200 }
+      itl_ms:
+        dist: normal_pos
+        mean: 28
+        jitter_pct: 35
     tokens:
-      output:
-        type: lognormal
-        p50: 100
-        p95: 300
-      cutoff:
-        type: normal_pos
-        mean: 0.95
-        std: 0.1
-
+      input_overhead_tokens: 12
+      output_len_tokens:
+        dist: negbin
+        mean: 260
+        dispersion: 0.35
+    streaming:
+      abort_midstream:
+        probability: 0.004
     errors:
-      rate_limit:
-        rate: 0.01
-        retry_after_ms: 60000
-      server_error:
-        rate: 0.001
-
+      http:
+        429: { base_prob: 0.002 }
+        500: { base_prob: 0.001 }
     quality:
-      refusal:
-        rate: 0.005
-
+      structured_output_invalid_json: { base_prob: 0.01 }
     pricing:
       input_per_1k: 0.01
       output_per_1k: 0.03
 
-    streaming:
-      abort_rate: 0.01
-
-  - name: gpt-4o-mini
-    latency:
-      ttft:
-        type: lognormal
-        p50_ms: 100
-        p95_ms: 200
-      itl:
-        type: lognormal
-        p50_ms: 15
-        p95_ms: 40
-
-    tokens:
-      output:
-        type: lognormal
-        p50: 80
-        p95: 200
-
-    pricing:
-      input_per_1k: 0.0001
-      output_per_1k: 0.0002
-
 bots:
   - name: helpdesk
     weight: 0.5
-  - name: analyst
-    weight: 0.3
+    prompt_set: helpdesk
+    turns:
+      dist: negbin
+      mean: 2
+      dispersion: 0.5
   - name: tool_user
-    weight: 0.2
+    weight: 0.5
+    prompt_set: tool_calls
+    tool_call_rate: 0.6
+    structured_output_rate: 0.5
 
 observability:
   otel:
-    enabled: true
+    enabled: false
     endpoint: http://otel-collector:4318
   prometheus:
     enabled: true
+    listen: 0.0.0.0:9090
+
+storage:
+  path: ./simllm_data
 ```
 
 ## Validation
 
-SimLLM validates configuration at startup:
+SimLLM validates configuration at startup and fails to load on error:
 
-- Profile names must be unique
-- Bot weights must sum to approximately 1.0
-- Distribution parameters must be valid
-- Required fields must be present
+- Bot `weight` values must sum to `1.0` (within ±0.01), and each must be in `0.0`–`1.0`.
+- `tool_call_rate` and `structured_output_rate` must be in `0.0`–`1.0`.
+- Distribution parameters must be valid: `lognormal` requires `p50 > 0` and `p95 > p50`;
+  `gamma` requires `shape > 0`, `scale > 0`; `normal_pos` requires `mean >= 0` and
+  `jitter_pct` in `0..100`; `negbin` requires `mean > 0`, `dispersion > 0`; `beta` requires
+  `alpha > 0`, `beta > 0`.
 
-Invalid configurations will cause startup failure with descriptive error messages.
+Invalid configurations cause startup failure with a descriptive error message.
+```

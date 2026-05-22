@@ -1,407 +1,198 @@
 # Load Drift
 
-How SimLLM simulates behavior changes under varying load conditions.
+How SimLLM makes behavior degrade as load rises — the way real providers do.
 
 ## Overview
 
-Real LLM providers exhibit different behavior patterns as load increases. Response times grow, error rates increase, and quality may degrade. SimLLM's load drift feature simulates these realistic patterns.
+Real LLM providers slow down and start rejecting requests as traffic climbs: TTFT grows, inter-token latency stretches, and 429s appear. SimLLM models this with **drift points** — a piecewise-linear curve mapping a load signal to an additive adjustment.
 
 ```
-Performance vs Load
-     │
-     │                          ╱
-TTFT │                       ╱
-     │                    ╱
-     │                 ╱
-     │              ╱
-     │           ╱
-     │        ╱
-     │     ╱
-     │  ╱
-     │╱
-     └────────────────────────────▶
-                             RPS
+adjustment
+     │                         ●  (at: 200, add_ms: 1200)
+     │                      ╱
+     │                   ╱
+     │                ╱
+     │             ╱
+     │          ╱
+     │       ╱
+     ●━━━━╱   (at: 0, add_ms: 0)
+     └──────────────────────────▶  load signal (RPS)
 ```
 
-## Configuration
+## The `drift` block
 
-Load drift is configured within profile sections:
-
-```yaml
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        base:
-          type: lognormal
-          p50_ms: 200
-          p95_ms: 500
-        under_load:
-          rps_threshold: 100
-          type: lognormal
-          p50_ms: 800
-          p95_ms: 2000
-```
-
-### Parameters
-
-| Field | Description |
-|-------|-------------|
-| `base` | Behavior at low/normal load |
-| `under_load.rps_threshold` | RPS at which `under_load` values apply |
-| `under_load.*` | Behavior at or above threshold |
-
-## Interpolation
-
-SimLLM linearly interpolates between base and under_load values based on current RPS:
-
-```
-                    Current RPS
-                         │
-                         ▼
-     ┌───────────────────┼───────────────────┐
-     │                   │                   │
-   Base                  │              Under Load
-  (0 RPS)                │            (threshold RPS)
-     │                   │                   │
-     │◀──────────────────┼──────────────────▶│
-     │     Interpolation │  Zone             │
-     │                   │                   │
-     └───────────────────┴───────────────────┘
-                         │
-                         ▼
-                  Effective Value
-```
-
-### Formula
-
-```
-factor = min(current_rps / rps_threshold, 1.0)
-effective = base + (under_load - base) * factor
-```
-
-### Example Calculation
-
-```
-Configuration:
-  base.p50_ms: 200
-  under_load.p50_ms: 800
-  rps_threshold: 100
-
-At 50 RPS:
-  factor = 50 / 100 = 0.5
-  effective_p50 = 200 + (800 - 200) * 0.5 = 500ms
-
-At 75 RPS:
-  factor = 75 / 100 = 0.75
-  effective_p50 = 200 + (800 - 200) * 0.75 = 650ms
-
-At 100+ RPS:
-  factor = 1.0 (capped)
-  effective_p50 = 800ms
-```
-
-## RPS Calculation
-
-Current RPS is calculated using a sliding window:
-
-```
-Time Window: 1 second
-     │
-     ├───────────────────────────────────────┤
-     │    Request timestamps in window       │
-     │                                       │
-     │  t=0.1  t=0.3  t=0.5  t=0.7  t=0.9   │
-     │    │      │      │      │      │     │
-     │    ▼      ▼      ▼      ▼      ▼     │
-     │    ●      ●      ●      ●      ●     │
-     │                                       │
-     ├───────────────────────────────────────┤
-     │         Count: 5 requests             │
-     │         RPS: 5                        │
-     └───────────────────────────────────────┘
-```
-
-### Implementation Details
-
-- Window size: 1 second (configurable)
-- Updates: On each request arrival
-- Memory: Bounded circular buffer
-- Accuracy: ±10% at high RPS
-
-## Driftable Parameters
-
-Load drift can be applied to multiple aspects:
-
-### Latency Drift
+Drift attaches to a distribution (for latency) or to an error probability. It is **optional** — omit it and behavior depends only on the base distribution and seed.
 
 ```yaml
 latency:
-  ttft:
-    base:
-      type: lognormal
-      p50_ms: 200
-      p95_ms: 500
-    under_load:
-      rps_threshold: 100
-      type: lognormal
-      p50_ms: 800
-      p95_ms: 2000
-
-  itl:
-    base:
-      type: lognormal
-      p50_ms: 30
-      p95_ms: 80
-    under_load:
-      rps_threshold: 100
-      type: lognormal
-      p50_ms: 60
-      p95_ms: 150
+  ttft_ms:
+    dist: lognormal
+    p50: 420
+    p95: 2400
+    drift:
+      signal: rps
+      points:
+        - { at: 0,   add_ms: 0 }
+        - { at: 200, add_ms: 1200 }
 ```
 
-### Error Rate Drift
+| Field | Meaning |
+|-------|---------|
+| `signal` | The load signal to interpolate against: `rps` or `queue_depth` |
+| `points` | A list of `{ at, … }` points, ascending by `at` |
+| `points[].at` | The load value at this point |
+| `points[].add_ms` | Additive **latency** adjustment in ms (used by `ttft_ms` / `itl_ms`) |
+| `points[].prob_add` | Additive **probability** adjustment (used by error drift, e.g. `429`) |
+
+!!! note "Which signal is actually used"
+    The `signal` field accepts `rps` or `queue_depth`, but the current runtime always feeds the sliding-window **RPS** value into drift interpolation. Author profiles around RPS; `queue_depth` is parsed but not yet wired as the drift input.
+
+## How interpolation works
+
+SimLLM does **piecewise-linear interpolation** between adjacent points, clamped at the ends:
+
+- At or below the **first** point's `at`: use the first point's value.
+- At or above the **last** point's `at`: use the last point's value (no extrapolation).
+- In between: linearly interpolate the value by the ratio across the segment.
+
+```
+value(load) = low + (high - low) * (load - at_low) / (at_high - at_low)
+```
+
+### Worked example (latency)
+
+```yaml
+drift:
+  signal: rps
+  points:
+    - { at: 0,   add_ms: 0 }
+    - { at: 200, add_ms: 1200 }
+```
+
+```
+load = 0    → add_ms = 0          (clamped to first point)
+load = 100  → add_ms = 600        (halfway between 0 and 1200)
+load = 200  → add_ms = 1200       (clamped to last point)
+load = 300  → add_ms = 1200       (no extrapolation past the last point)
+```
+
+The adjustment is **added** to the value sampled from the base distribution, then clamped to be non-negative:
+
+```
+effective_ttft = sample(ttft_ms.dist) + interpolate(drift.points, current_rps)
+```
+
+So the base distribution still provides the per-request variation; drift shifts the whole curve up under load.
+
+## Latency drift (TTFT and ITL)
+
+Both `ttft_ms` and `itl_ms` accept a `drift` block. Use `add_ms` points.
+
+```yaml
+latency:
+  ttft_ms:
+    dist: lognormal
+    p50: 200
+    p95: 500
+    drift:
+      signal: rps
+      points:
+        - { at: 0,   add_ms: 0 }
+        - { at: 50,  add_ms: 200 }
+        - { at: 100, add_ms: 800 }   # multiple points → gradual, non-cliff degradation
+  itl_ms:
+    dist: normal_pos
+    mean: 28
+    jitter_pct: 35
+    drift:
+      signal: rps
+      points:
+        - { at: 0,   add_ms: 0 }
+        - { at: 100, add_ms: 20 }
+```
+
+## Error-rate drift (429)
+
+The `429` rate-limit probability can drift up with load using `prob_add` points. The effective probability is `base_prob + interpolate_prob(points, current_rps)`:
 
 ```yaml
 errors:
-  rate_limit:
-    base_rate: 0.01      # 1% at low load
-    under_load:
-      rps_threshold: 80
-      rate: 0.15         # 15% at high load
-
-  server_error:
-    base_rate: 0.001     # 0.1% at low load
-    under_load:
-      rps_threshold: 100
-      rate: 0.05         # 5% at high load
+  http:
+    429:
+      base_prob: 0.002
+      drift:
+        signal: rps
+        points:
+          - { at: 0,   prob_add: 0 }
+          - { at: 100, prob_add: 0.15 }   # ~15% extra rate-limiting at 100 RPS
 ```
 
-### Quality Drift
+!!! warning "Only 429 drifts today"
+    Load drift is applied to TTFT, ITL, and the **429** rate-limit probability. The `500` server-error and `timeout` checks use their `base_prob` only — they currently ignore any `drift` block. Model load-correlated rejection through the 429 probability.
 
-```yaml
-quality:
-  refusal:
-    base_rate: 0.005     # 0.5% at low load
-    under_load:
-      rps_threshold: 100
-      rate: 0.02         # 2% at high load
-```
+## How current RPS is measured
 
-## Multiple Thresholds
+A sliding-window `LoadTracker` counts request arrivals over a window (1 second by default) to produce the current RPS that feeds interpolation. Very short spikes inside one window may not move the value much.
 
-You can define multiple load tiers:
-
-```yaml
-latency:
-  ttft:
-    base:
-      type: lognormal
-      p50_ms: 200
-      p95_ms: 500
-
-    tiers:
-      - rps_threshold: 50
-        type: lognormal
-        p50_ms: 400
-        p95_ms: 1000
-
-      - rps_threshold: 100
-        type: lognormal
-        p50_ms: 800
-        p95_ms: 2000
-
-      - rps_threshold: 200
-        type: lognormal
-        p50_ms: 2000
-        p95_ms: 5000
-```
-
-## Monitoring Load Drift
-
-### Via Metrics
-
-```promql
-# Current RPS
-simllm_current_rps
-
-# TTFT percentiles (should increase with RPS)
-histogram_quantile(0.50, rate(simllm_ttft_seconds_bucket[1m]))
-histogram_quantile(0.95, rate(simllm_ttft_seconds_bucket[1m]))
-
-# Correlation analysis
-simllm_current_rps / histogram_quantile(0.50, rate(simllm_ttft_seconds_bucket[1m]))
-```
-
-### Via Artifacts
+## Inspecting load
 
 ```bash
-# Check current load
 curl http://localhost:8080/artifacts/load
 ```
 
 ```json
-{
-  "current_rps": 75.5,
-  "queue_depth": 23,
-  "active_requests": 45
-}
+{ "current_rps": 75.5, "queue_depth": 23, "in_flight": 45 }
 ```
 
-### Via Tracing
+`/health` also reports current RPS and queue depth.
 
-OpenTelemetry spans include load context:
+## Use cases
 
-| Attribute | Description |
-|-----------|-------------|
-| `simllm.rps` | RPS at request time |
-| `simllm.load_factor` | Interpolation factor (0-1) |
-| `simllm.effective_ttft_p50` | Interpolated TTFT p50 |
-
-## Use Cases
-
-### Gateway Timeout Testing
-
-Test how your gateway handles slow responses under load:
+### Timeout testing — slow under load
 
 ```yaml
 profiles:
   - name: slow-under-load
+    protocol: openai
     latency:
-      ttft:
-        base:
-          type: lognormal
-          p50_ms: 100
-          p95_ms: 200
-        under_load:
-          rps_threshold: 50
-          type: lognormal
-          p50_ms: 5000    # 5 seconds!
-          p95_ms: 10000
+      ttft_ms:
+        dist: lognormal
+        p50: 100
+        p95: 200
+        drift:
+          signal: rps
+          points:
+            - { at: 0,  add_ms: 0 }
+            - { at: 50, add_ms: 5000 }   # +5s once you push 50 RPS
+      itl_ms: { dist: normal_pos, mean: 20, jitter_pct: 30 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 150, dispersion: 0.4 }
 ```
 
-### Rate Limit Testing
-
-Simulate increased rate limiting under load:
+### Rate-limit testing under load
 
 ```yaml
-profiles:
-  - name: rate-limit-test
-    errors:
-      rate_limit:
-        base_rate: 0.0
-        under_load:
-          rps_threshold: 30
-          rate: 0.5    # 50% rate limited at 30+ RPS
-```
-
-### Capacity Planning
-
-Model provider behavior at different load levels:
-
-```yaml
-profiles:
-  - name: capacity-model
-    latency:
-      ttft:
-        base:
-          type: lognormal
-          p50_ms: 150
-          p95_ms: 300
-        tiers:
-          - rps_threshold: 100
-            p50_ms: 200
-            p95_ms: 500
-          - rps_threshold: 500
-            p50_ms: 500
-            p95_ms: 1500
-          - rps_threshold: 1000
-            p50_ms: 2000
-            p95_ms: 8000
-```
-
-## Best Practices
-
-### 1. Realistic Thresholds
-
-Base thresholds on observed production data:
-
-```yaml
-# Good: Based on real provider limits
-under_load:
-  rps_threshold: 100  # Observed degradation point
-
-# Bad: Arbitrary values
-under_load:
-  rps_threshold: 1000000  # Never reached
-```
-
-### 2. Gradual Degradation
-
-Make drift gradual, not cliff-like:
-
-```yaml
-# Good: Multiple tiers
-tiers:
-  - rps_threshold: 50
-    p50_ms: 300
-  - rps_threshold: 100
-    p50_ms: 500
-  - rps_threshold: 200
-    p50_ms: 1000
-
-# Bad: Single huge jump
-under_load:
-  rps_threshold: 50
-  p50_ms: 5000  # Too sudden
-```
-
-### 3. Correlate Parameters
-
-Drift related parameters together:
-
-```yaml
-# Good: Error rate and latency both increase
-latency:
-  ttft:
-    under_load:
-      rps_threshold: 100
-      p50_ms: 800
 errors:
-  rate_limit:
-    under_load:
-      rps_threshold: 100
-      rate: 0.1
-
-# Bad: Mismatched thresholds
-latency:
-  ttft:
-    under_load:
-      rps_threshold: 100
-      p50_ms: 800
-errors:
-  rate_limit:
-    under_load:
-      rps_threshold: 50  # Different threshold
-      rate: 0.1
+  http:
+    429:
+      base_prob: 0.0
+      drift:
+        signal: rps
+        points:
+          - { at: 0,  prob_add: 0.0 }
+          - { at: 30, prob_add: 0.5 }   # 50% rate-limited at 30+ RPS
 ```
 
-### 4. Test Your Drift Configuration
+## Best practices
 
-Verify behavior at different load levels:
-
-```bash
-# Generate load at different levels
-for rps in 10 50 100 200; do
-  echo "Testing at $rps RPS..."
-  k6 run --vus $rps --duration 30s load-test.js
-  curl http://localhost:8080/artifacts/summary
-done
-```
+1. **Base thresholds on observed data** — pick `at` values near where your real provider degrades.
+2. **Use several points** for gradual degradation instead of a single cliff.
+3. **Correlate latency and errors** — raise TTFT and the 429 probability at similar `at` values.
+4. **Verify by sweeping load** — run at increasing RPS and watch `/artifacts/load` and your TTFT metrics climb.
 
 ## Limitations
 
-1. **Single-instance RPS**: Load is measured per SimLLM instance
-2. **No warmup modeling**: Drift is instantaneous based on current RPS
-3. **Linear interpolation**: Real providers may have non-linear patterns
-4. **1-second window**: Very short spikes may not trigger drift
+1. **RPS is per-instance** — each SimLLM measures only its own arrivals.
+2. **Linear between points** — real curves may be non-linear; approximate with more points.
+3. **No extrapolation** — values are clamped beyond the last point.
+4. **Only RPS drives drift today** — `queue_depth` is parsed but not used as the input signal.

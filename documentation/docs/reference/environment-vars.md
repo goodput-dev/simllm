@@ -1,381 +1,124 @@
 # Environment Variables
 
-Environment variable reference for SimLLM configuration.
+SimLLM is configured almost entirely through its [YAML config](config-schema.md) and
+[CLI flags](cli.md). Only a small number of environment variables are honored.
 
-## Configuration Variables
+!!! warning "No `SIMLLM_*` environment variables"
+    SimLLM does **not** read `SIMLLM_CONFIG`, `SIMLLM_LISTEN`, `SIMLLM_SEED`,
+    `SIMLLM_STORAGE`, or any other `SIMLLM_*` variable. Use CLI flags (`--config`,
+    `--listen`, `--storage`) and the config file instead. Likewise, the OpenTelemetry
+    endpoint and service name come from the config file and a fixed service name —
+    `OTEL_*` environment variables are not consulted.
 
-### SIMLLM_CONFIG
+## Honored Variables
 
-Path to configuration file.
+| Variable | Applies to | Description |
+|----------|------------|-------------|
+| `RUST_LOG` | all subcommands | Tracing filter (level + per-module directives) |
+| `RUST_BACKTRACE` | all subcommands | Backtrace verbosity on panic/error |
+| `TOKIO_WORKER_THREADS` | all subcommands | Tokio runtime worker-thread count |
+| `LLM_API_KEY` | `simllm proxy` | Upstream API key (clap `--api-key` fallback) |
 
-```bash
-export SIMLLM_CONFIG=/etc/simllm/config.yaml
-simllm
-```
+## RUST_LOG
 
-**CLI equivalent:** `--config`
-**Priority:** CLI > Environment > Default
-
-### SIMLLM_LISTEN
-
-Server listen address.
-
-```bash
-export SIMLLM_LISTEN=0.0.0.0:8080
-simllm
-```
-
-**CLI equivalent:** `--listen`
-**Default:** `0.0.0.0:8080`
-
-### SIMLLM_SEED
-
-Random seed for deterministic behavior.
+Controls tracing output via `tracing_subscriber`'s `EnvFilter`
+(`EnvFilter::from_default_env()`). Supports a global level and per-module directives.
 
 ```bash
-export SIMLLM_SEED=42
-simllm
-```
-
-**CLI equivalent:** `--seed`
-**Default:** Random
-
-### SIMLLM_STORAGE
-
-Storage path for data persistence.
-
-```bash
-export SIMLLM_STORAGE=/var/lib/simllm
-simllm
-```
-
-**CLI equivalent:** `--storage`
-**Default:** `./simllm_data`
-
-## Logging Variables
-
-### RUST_LOG
-
-Log level and filtering.
-
-```bash
-# Set global log level
+# Global level
 export RUST_LOG=info
 
-# Set per-module levels
-export RUST_LOG=simllm=debug,tower_http=info
+# Per-module levels
+export RUST_LOG=simllm_server=debug,tower_http=info
 
-# Enable trace for specific module
-export RUST_LOG=simllm::handler=trace
+# Trace a single crate
+export RUST_LOG=simllm_generator=trace
 ```
 
-**Levels:** `error`, `warn`, `info`, `debug`, `trace`
-**Default:** `warn`
+**Levels:** `error`, `warn`, `info`, `debug`, `trace`.
 
-#### Examples
+The server initializes tracing at `info` by default (the OTel and console layers add an
+`info` directive); set `RUST_LOG` to override.
 
 ```bash
-# Production: minimal logging
-RUST_LOG=warn simllm --config config.yaml
+# Verbose server logging
+RUST_LOG=debug simllm serve --config simllm.yaml
 
-# Development: verbose logging
-RUST_LOG=simllm=debug simllm --config config.yaml
-
-# Debugging: trace everything
-RUST_LOG=trace simllm --config config.yaml
-
-# Debug specific module
-RUST_LOG=simllm::generator=debug simllm --config config.yaml
-
-# Multiple modules
-RUST_LOG=simllm=info,tower_http=debug,hyper=warn simllm --config config.yaml
+# Verbose traffic generator
+RUST_LOG=simllm_traffic=debug simllm-traffic --config traffic.yaml
 ```
 
-### RUST_BACKTRACE
+## RUST_BACKTRACE
 
-Enable backtraces on panic.
+Standard Rust variable. Enables backtraces when the process errors or panics (SimLLM
+returns `anyhow::Result` from `main`).
 
 ```bash
-export RUST_BACKTRACE=1
-simllm --config config.yaml
+export RUST_BACKTRACE=1     # backtrace on panic/error
+# export RUST_BACKTRACE=full # full backtrace
 ```
 
-**Values:** `0` (disabled), `1` (enabled), `full` (full backtrace)
-**Default:** `0`
+**Values:** `0` (disabled), `1` (enabled), `full`.
 
-## OpenTelemetry Variables
+## TOKIO_WORKER_THREADS
 
-### OTEL_EXPORTER_OTLP_ENDPOINT
-
-OTLP exporter endpoint (overrides config).
-
-```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-simllm --config config.yaml
-```
-
-**Default:** From config file
-
-### OTEL_SERVICE_NAME
-
-Service name for traces.
-
-```bash
-export OTEL_SERVICE_NAME=simllm-production
-simllm --config config.yaml
-```
-
-**Default:** `simllm`
-
-### OTEL_RESOURCE_ATTRIBUTES
-
-Additional resource attributes.
-
-```bash
-export OTEL_RESOURCE_ATTRIBUTES=deployment.environment=production,service.version=1.0.0
-simllm --config config.yaml
-```
-
-### OTEL_TRACES_SAMPLER
-
-Sampling strategy.
-
-```bash
-export OTEL_TRACES_SAMPLER=parentbased_traceidratio
-export OTEL_TRACES_SAMPLER_ARG=0.1  # 10% sampling
-simllm --config config.yaml
-```
-
-**Values:** `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`
-
-## Runtime Variables
-
-### TOKIO_WORKER_THREADS
-
-Number of Tokio runtime worker threads.
+Standard Tokio variable, honored by the `#[tokio::main]` multi-threaded runtime. Sets the
+number of worker threads.
 
 ```bash
 export TOKIO_WORKER_THREADS=4
-simllm --config config.yaml
+simllm serve --config simllm.yaml
 ```
 
-**Default:** Number of CPU cores
+**Default:** number of available CPU cores.
 
-### MALLOC_ARENA_MAX
+## LLM_API_KEY
 
-Limit glibc memory arenas (reduces memory fragmentation).
+Fallback for the `simllm proxy --api-key` flag (the capture proxy's upstream API key). It is
+declared with clap's `env = "LLM_API_KEY"`, so the flag takes precedence when both are set.
 
 ```bash
-export MALLOC_ARENA_MAX=2
-simllm --config config.yaml
+export LLM_API_KEY=sk-...
+simllm proxy --upstream https://api.openai.com --output traces.json
 ```
 
-**Recommendation:** Set to 2-4 in containerized environments
+## Docker / Compose
 
-## Docker Environment
-
-### Docker Run
-
-```bash
-docker run -d \
-  -e SIMLLM_LISTEN=0.0.0.0:8080 \
-  -e SIMLLM_SEED=42 \
-  -e RUST_LOG=info \
-  -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
-  simllm/simllm:latest
-```
-
-### Docker Compose
+Only the honored variables above have any effect. A typical Compose service relies on the
+config file for everything else:
 
 ```yaml
 services:
   simllm:
     image: simllm/simllm:latest
+    command: ["serve", "--config", "/config/simllm.yaml"]
+    ports:
+      - "8080:8080"
+      - "9090:9090"   # Prometheus exporter (observability.prometheus.listen)
     environment:
-      - SIMLLM_CONFIG=/config/config.yaml
-      - SIMLLM_SEED=42
-      - RUST_LOG=simllm=info
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-      - OTEL_SERVICE_NAME=simllm
+      - RUST_LOG=simllm_server=info
       - TOKIO_WORKER_THREADS=4
-```
-
-### Environment File
-
-```bash
-# .env
-SIMLLM_CONFIG=/config/config.yaml
-SIMLLM_SEED=42
-RUST_LOG=simllm=info
-OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-```
-
-```yaml
-services:
-  simllm:
-    image: simllm/simllm:latest
-    env_file:
-      - .env
-```
-
-## Kubernetes Environment
-
-### ConfigMap
-
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: simllm-env
-data:
-  RUST_LOG: "simllm=info"
-  OTEL_SERVICE_NAME: "simllm"
-  TOKIO_WORKER_THREADS: "4"
-```
-
-### Deployment
-
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-spec:
-  template:
-    spec:
-      containers:
-      - name: simllm
-        image: simllm/simllm:latest
-        envFrom:
-        - configMapRef:
-            name: simllm-env
-        env:
-        - name: SIMLLM_SEED
-          value: "42"
-        - name: OTEL_EXPORTER_OTLP_ENDPOINT
-          value: "http://otel-collector:4318"
-```
-
-### Secret Reference
-
-```yaml
-env:
-- name: SIMLLM_API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: simllm-secrets
-      key: api-key
-```
-
-## Priority Order
-
-Environment variables are overridden by CLI options:
-
-1. **CLI options** (highest priority)
-2. **Environment variables**
-3. **Config file values**
-4. **Default values** (lowest priority)
-
-Example:
-
-```bash
-# Environment sets seed to 42
-export SIMLLM_SEED=42
-
-# CLI overrides to 100
-simllm --config config.yaml --seed 100
-# Effective seed: 100
-```
-
-## Debugging Environment
-
-### Print Resolved Configuration
-
-```bash
-# Enable debug logging to see resolved config
-RUST_LOG=simllm::config=debug simllm --config config.yaml
-```
-
-### Verify Environment
-
-```bash
-# Print all SIMLLM_ variables
-env | grep SIMLLM_
-
-# Print all relevant variables
-env | grep -E '(SIMLLM_|RUST_|OTEL_|TOKIO_)'
-```
-
-## Common Patterns
-
-### Development
-
-```bash
-export RUST_LOG=simllm=debug
-export SIMLLM_SEED=42
-simllm --config dev-config.yaml
-```
-
-### Production
-
-```bash
-export RUST_LOG=warn
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-export OTEL_SERVICE_NAME=simllm-prod
-export TOKIO_WORKER_THREADS=8
-export MALLOC_ARENA_MAX=2
-simllm --config /etc/simllm/config.yaml
-```
-
-### CI/CD
-
-```bash
-export SIMLLM_SEED=$RANDOM
-export RUST_LOG=info
-simllm --config test-config.yaml &
-# Save seed for reproducibility
-echo "SEED=$SIMLLM_SEED" >> $GITHUB_OUTPUT
-```
-
-### Containerized
-
-```bash
-# Dockerfile or docker-compose
-ENV RUST_LOG=warn
-ENV SIMLLM_LISTEN=0.0.0.0:8080
-ENV TOKIO_WORKER_THREADS=4
-ENV MALLOC_ARENA_MAX=2
+    volumes:
+      - ./simllm.yaml:/config/simllm.yaml:ro
 ```
 
 ## Troubleshooting
 
-### Variable Not Taking Effect
+### Log level not changing
 
 ```bash
-# Check if set correctly
-echo $SIMLLM_SEED
+# Confirm the variable name and value
+echo "$RUST_LOG"
 
-# Check if being overridden by CLI
-simllm --help  # Shows default values
-
-# Enable debug to see resolved values
-RUST_LOG=simllm::config=debug simllm --config config.yaml
+# Common mistake: there is no LOG_LEVEL variable
+# export LOG_LEVEL=debug   # WRONG — ignored
+export RUST_LOG=debug      # correct
 ```
 
-### Log Level Not Working
+### Expecting a SIMLLM_* override to work
+
+There are none. Pass `--config`, `--listen`, or `--storage` on the `serve` command instead:
 
 ```bash
-# Verify RUST_LOG syntax
-export RUST_LOG=simllm=debug
-
-# Not this (common mistake)
-export LOG_LEVEL=debug  # Wrong variable name
-```
-
-### OTel Not Connecting
-
-```bash
-# Verify endpoint is reachable
-curl http://otel-collector:4318/v1/traces
-
-# Check environment
-echo $OTEL_EXPORTER_OTLP_ENDPOINT
+simllm serve --config simllm.yaml --listen 0.0.0.0:9000 --storage /var/lib/simllm
 ```

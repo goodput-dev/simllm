@@ -56,18 +56,28 @@ SimLLM profiles are most valuable when they accurately reflect real-world behavi
 
 ## Quick Start
 
-1. **Capture traces** from your production LLM calls (OpenTelemetry, logs, or middleware)
+There are two ways to turn traces into a SimLLM profile:
 
-2. **Run the analysis script** to extract distribution parameters:
-   ```bash
-   python analyze_traces.py traces.jsonl --model gpt-4o -o profile.yaml
-   ```
+- **Built-in fitter** — `simllm fit` (powered by the `simllm-fitter` crate)
+  reads a trace file (`.json` or `.csv`) and emits a profile YAML directly. To
+  *collect* traces from live traffic first, run `simllm proxy` as a recording
+  pass-through.
+- **Analysis script** — `scripts/analyze_traces.py` for a quick,
+  dependency-light JSONL analysis when you don't want to run a binary.
 
-3. **Validate with SimLLM Bench**:
-   ```bash
-   simllm bench --gateway litellm -f profile.yaml --duration 5m
-   ```
+```bash
+# Option A: native fitter
+simllm fit --input traces.json --output profile.yaml --model gpt-4o
 
-4. **Compare** the benchmark results against your production baseline
+# Option B: analysis script
+python scripts/analyze_traces.py traces.jsonl --model gpt-4o -o profile.yaml
+```
+
+Then validate against your production baseline:
+
+```bash
+simllm serve --config profile.yaml &
+simllm bench --gateway litellm -f profile.yaml --duration 5m --export-json results.json
+```
 
 See the [full trace-to-profile guide](trace-to-profile.md) for detailed instructions.

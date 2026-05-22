@@ -90,6 +90,8 @@ nav:
     - Determinism: concepts/determinism.md
     - Streaming: concepts/streaming.md
     - Error Injection: concepts/error-injection.md
+  - Trust & Supply Chain:
+    - trust/index.md
   - API Reference:
     - api/index.md
     - OpenAI Compatible: api/openai-compatible.md

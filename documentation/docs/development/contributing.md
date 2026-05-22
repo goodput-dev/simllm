@@ -18,7 +18,7 @@ git clone https://github.com/YOUR_USERNAME/simllm.git
 cd simllm
 
 # Add upstream remote
-git remote add upstream https://github.com/example/simllm.git
+git remote add upstream https://github.com/cognisoc/simllm.git
 ```
 
 ### Development Setup
@@ -33,8 +33,8 @@ cargo build
 # Run tests
 cargo test
 
-# Run with example config
-cargo run -- --config examples/config.yaml
+# Run the server with the example config
+cargo run -p simllm-server -- serve --config simllm.example.yaml
 ```
 
 ## Development Workflow
@@ -211,41 +211,29 @@ mod tests {
 ```
 simllm/
 ├── crates/
-│   ├── simllm-core/       # Core types and config
+│   ├── simllm-core/       # Core types, config, distributions
 │   │   └── src/
-│   │       ├── config/    # Configuration parsing
-│   │       ├── distribution/  # Statistical distributions
-│   │       ├── profile/   # Provider profiles
-│   │       ├── bot/       # Bot types
-│   │       └── types/     # Common types
-│   │
-│   ├── simllm-store/      # State management
+│   │       ├── config/        # Configuration parsing (profiles, bots, server, …)
+│   │       └── distribution/  # Statistical distributions
+│   ├── simllm-store/      # Persistence layer
+│   ├── simllm-generator/  # Response generation engine
+│   ├── simllm-ipc/        # Inter-process communication
+│   ├── simllm-telemetry/  # Observability
 │   │   └── src/
-│   │       ├── profile_store.rs
-│   │       └── request_tracker.rs
-│   │
-│   ├── simllm-generator/  # Response generation
+│   │       ├── otel.rs
+│   │       └── prometheus.rs
+│   ├── simllm-server/     # HTTP server + CLI (bin: simllm)
 │   │   └── src/
-│   │       ├── generator.rs
-│   │       ├── tokens.rs
-│   │       └── timing.rs
-│   │
-│   ├── simllm-server/     # HTTP server
-│   │   └── src/
-│   │       ├── routes/    # API endpoints
-│   │       ├── middleware/ # HTTP middleware
-│   │       └── sse/       # SSE streaming
-│   │
-│   └── simllm-telemetry/  # Observability
-│       └── src/
-│           ├── otel.rs
-│           └── prometheus.rs
+│   │       ├── main.rs    # CLI entry point (serve/bench/fit/proxy)
+│   │       └── routes/    # API endpoints
+│   ├── simllm-bench/      # Built-in load-testing benchmark
+│   ├── simllm-fitter/     # Profile fitting from traces
+│   ├── simllm-proxy/      # Capture proxy
+│   └── simllm-traffic/    # Traffic generator + TUI (bin: simllm-traffic)
 │
-├── src/                   # Binary entry point
-│   └── main.rs
-│
-├── examples/              # Example configs
-├── tests/                 # Integration tests
+├── docker/                # Dockerfile + compose templates + configs
+├── scripts/               # setup-demo.sh, run-demo.sh, analyze_traces.py
+├── examples/              # Example configs (examples/demo/)
 └── documentation/         # MkDocs documentation
 ```
 
@@ -277,12 +265,11 @@ impl Distribution for MyDistribution {
 2. Add config parsing:
 
 ```rust
-// In config parsing
+// In simllm-core/src/distribution/mod.rs — the enum is tagged by `dist`
 #[derive(Deserialize)]
-#[serde(tag = "type")]
-enum DistributionConfig {
-    // ... existing variants
-    #[serde(rename = "my_dist")]
+#[serde(tag = "dist", rename_all = "snake_case")]
+enum Distribution {
+    // ... existing variants: Lognormal, Gamma, NormalPos, NegBin
     MyDist { param: f64 },
 }
 ```
@@ -445,4 +432,5 @@ mkdocs serve  # Preview at http://localhost:8000
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the project's license (Apache 2.0 / MIT).
+By contributing, you agree that your contributions will be licensed under the
+project's [MIT License](https://github.com/cognisoc/simllm/blob/main/LICENSE).

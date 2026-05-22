@@ -156,7 +156,7 @@ jobs:
         run: |
           docker run -d --name simllm -p 8080:8080 \
             -v ${{ github.workspace }}/config.yaml:/config.yaml \
-            simllm/simllm:latest
+            simllm:latest
           sleep 5
 
       - name: Run load test
@@ -189,7 +189,7 @@ jobs:
 load_test:
   stage: test
   services:
-    - name: simllm/simllm:latest
+    - name: simllm:latest
       alias: simllm
   script:
     - k6 run load-test.js
@@ -208,7 +208,7 @@ pipeline {
     stages {
         stage('Load Test') {
             steps {
-                sh 'docker run -d --name simllm -p 8080:8080 simllm/simllm:latest'
+                sh 'docker run -d --name simllm -p 8080:8080 simllm:latest'
                 sh 'sleep 5'
                 sh 'k6 run load-test.js'
                 sh 'curl -s http://localhost:8080/artifacts/summary > summary.json'

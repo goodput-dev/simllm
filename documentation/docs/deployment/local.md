@@ -4,111 +4,159 @@ Running SimLLM locally for development and testing.
 
 ## Quick Start
 
-### Binary Installation
-
-```bash
-# Download latest release
-curl -L https://github.com/example/simllm/releases/latest/download/simllm-linux-amd64 -o simllm
-chmod +x simllm
-
-# Run with default config
-./simllm --config config.yaml
-```
-
 ### From Source
+
+SimLLM is a Cargo workspace; building produces the `simllm` server binary and
+the `simllm-traffic` load generator.
 
 ```bash
 # Clone and build
-git clone https://github.com/example/simllm.git
+git clone https://github.com/cognisoc/simllm.git
 cd simllm
 cargo build --release
 
-# Run
-./target/release/simllm --config config.yaml
+# Run the server with the example config
+./target/release/simllm serve --config simllm.example.yaml
+```
+
+### Signed Release Binaries
+
+Released binaries are cosign-signed and ship with an SBOM and SLSA provenance.
+Verify a download before running it (see
+[Supply-Chain Provenance](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md)):
+
+```bash
+sha256sum --check SHA256SUMS.txt
+cosign verify-blob \
+  --certificate simllm-<tag>-<target>.tar.gz.pem \
+  --signature   simllm-<tag>-<target>.tar.gz.sig \
+  --certificate-identity-regexp 'https://github.com/.*/.github/workflows/release.yml@.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  simllm-<tag>-<target>.tar.gz
+```
+
+## CLI Overview
+
+The `simllm` binary exposes several subcommands. `serve` is the default when no
+subcommand is given.
+
+| Subcommand | Purpose |
+|------------|---------|
+| `serve` | Start the synthetic provider server |
+| `bench` | Run a built-in load-testing benchmark |
+| `fit` | Fit a profile from trace data (JSON/CSV) |
+| `proxy` | Capture proxy that learns profiles from real traffic |
+
+`serve` flags:
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `-c, --config` | Path to configuration file | `simllm.yaml` |
+| `-l, --listen` | Override listen address | from config |
+| `--storage` | Override storage path | from config |
+
+```bash
+./target/release/simllm serve --config simllm.yaml --listen 127.0.0.1:8080
 ```
 
 ## Basic Configuration
 
-Create a minimal `config.yaml`:
+SimLLM configuration uses provider *profiles* with distribution-based latency
+and token models. A minimal `simllm.yaml`:
 
 ```yaml
 server:
   listen: 127.0.0.1:8080
+  seed: 42   # Deterministic, reproducible runs
 
 profiles:
   - name: gpt-4o
+    protocol: openai
+    model_family: chat
     latency:
-      ttft:
-        type: lognormal
-        p50_ms: 200
-        p95_ms: 500
-      itl:
-        type: lognormal
-        p50_ms: 30
-        p95_ms: 80
+      ttft_ms:
+        dist: lognormal
+        p50: 200
+        p95: 500
+      itl_ms:
+        dist: normal_pos
+        mean: 30
+        jitter_pct: 30
     tokens:
-      output:
-        type: lognormal
-        p50: 100
-        p95: 300
+      output_len_tokens:
+        dist: negbin
+        mean: 100
+        dispersion: 0.4
+
+observability:
+  prometheus:
+    enabled: true
+    listen: 0.0.0.0:9090
+
+storage:
+  path: ./simllm_data
 ```
+
+See the full annotated [`simllm.example.yaml`](https://github.com/cognisoc/simllm/blob/main/simllm.example.yaml)
+for drift, error injection, quality degradation, pricing, and bot types.
 
 ## Development Workflow
 
-### Hot Reload
+### Restart on Config Change
 
-SimLLM doesn't support hot config reload. Restart for config changes:
+SimLLM does not hot-reload config; restart to pick up changes:
 
 ```bash
-# Terminal 1: Run SimLLM
-./simllm --config config.yaml
+# Terminal 1
+./target/release/simllm serve --config simllm.yaml
 
-# Terminal 2: Edit config and restart
-# Edit config.yaml
-pkill simllm && ./simllm --config config.yaml
+# Terminal 2 (after editing simllm.yaml)
+pkill simllm && ./target/release/simllm serve --config simllm.yaml
 ```
 
 ### Watch Mode with cargo-watch
 
 ```bash
-# Install cargo-watch
 cargo install cargo-watch
-
-# Auto-rebuild on source changes
-cargo watch -x 'run -- --config config.yaml'
+cargo watch -x 'run -- serve --config simllm.yaml'
 ```
 
-### Development Config
+### Deterministic Dev Config
 
-Use fast, deterministic settings for development:
+Use constant-ish distributions and a fixed seed for predictable behavior. Note
+the supported distributions are `lognormal` (`p50`/`p95`), `gamma`
+(`shape`/`scale`), `normal_pos` (`mean`/`jitter_pct`), and `negbin`
+(`mean`/`dispersion`). For near-constant latency, use a tight `normal_pos`:
 
 ```yaml
-# dev-config.yaml
 server:
   listen: 127.0.0.1:8080
-  seed: 42  # Deterministic
+  seed: 42
 
 profiles:
   - name: gpt-4o
+    protocol: openai
     latency:
-      ttft:
-        type: constant   # No variance
-        value_ms: 50
-      itl:
-        type: constant
-        value_ms: 10
+      ttft_ms:
+        dist: normal_pos
+        mean: 50
+        jitter_pct: 0
+      itl_ms:
+        dist: normal_pos
+        mean: 10
+        jitter_pct: 0
     tokens:
-      output:
-        type: constant
-        value: 50
+      output_len_tokens:
+        dist: negbin
+        mean: 50
+        dispersion: 5
 ```
 
 ## IDE Integration
 
-### VS Code
+### VS Code (launch.json)
 
 ```json
-// .vscode/launch.json
 {
   "version": "0.2.0",
   "configurations": [
@@ -117,26 +165,14 @@ profiles:
       "request": "launch",
       "name": "Debug SimLLM",
       "cargo": {
-        "args": ["build", "--bin=simllm", "--package=simllm"],
-        "filter": {
-          "name": "simllm",
-          "kind": "bin"
-        }
+        "args": ["build", "--bin=simllm", "--package=simllm-server"],
+        "filter": { "name": "simllm", "kind": "bin" }
       },
-      "args": ["--config", "config.yaml"],
+      "args": ["serve", "--config", "simllm.example.yaml"],
       "cwd": "${workspaceFolder}"
     }
   ]
 }
-```
-
-### Environment Variables
-
-```bash
-# .env for local development
-RUST_LOG=simllm=debug
-SIMLLM_CONFIG=./config.yaml
-SIMLLM_LISTEN=127.0.0.1:8080
 ```
 
 ## Testing Locally
@@ -144,159 +180,76 @@ SIMLLM_LISTEN=127.0.0.1:8080
 ### Verify Startup
 
 ```bash
-# Start SimLLM
-./simllm --config config.yaml &
+./target/release/simllm serve --config simllm.example.yaml &
 
-# Check health
 curl http://localhost:8080/health
-# {"status":"healthy"}
-
-# List models
 curl http://localhost:8080/v1/models
 ```
 
-### Test Chat Completion
+### Chat Completion
 
 ```bash
 curl -X POST http://localhost:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "gpt-4o",
+    "model": "openai_like_v1",
     "messages": [{"role": "user", "content": "Hello!"}]
   }'
 ```
 
-### Test Streaming
+### Streaming (SSE)
 
 ```bash
 curl -N http://localhost:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "gpt-4o",
+    "model": "openai_like_v1",
     "messages": [{"role": "user", "content": "Hello!"}],
     "stream": true
   }'
 ```
 
-## Multiple Instances
+The model name must match a configured profile `name`. The example config
+defines `openai_like_v1`.
 
-### Different Ports
+## Full Demo Stack
+
+For an end-to-end local stack (SimLLM + LiteLLM gateway + traffic generator
+with a TUI dashboard), use the demo scripts:
 
 ```bash
-# Instance 1
-./simllm --config config1.yaml --listen 127.0.0.1:8080 &
+# One-time setup: creates a Python venv, installs LiteLLM, builds binaries
+./scripts/setup-demo.sh
 
-# Instance 2
-./simllm --config config2.yaml --listen 127.0.0.1:8081 &
+# Run the demo with the TUI dashboard
+./scripts/run-demo.sh --tui
+
+# Or a specific scenario
+./scripts/run-demo.sh --scenario load-spike --duration 10m
 ```
 
-### Different Profiles
+See [Load Testing](../integration/load-testing.md) for the traffic generator and
+[Gateway Integration](../integration/gateways.md) for the gateway setup.
 
-```yaml
-# fast-config.yaml
-profiles:
-  - name: gpt-4o-mini
-    latency:
-      ttft:
-        type: constant
-        value_ms: 50
+## Local Metrics and Artifacts
 
-# slow-config.yaml
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        type: lognormal
-        p50_ms: 500
-        p95_ms: 2000
+```bash
+# Prometheus metrics
+curl http://localhost:8080/metrics
+
+# CI-friendly JSON artifacts
+curl http://localhost:8080/artifacts/summary | jq
+curl http://localhost:8080/artifacts/load | jq
 ```
 
 ## Logs and Debugging
 
-### Log Levels
-
 ```bash
-# Minimal logging
-RUST_LOG=warn ./simllm --config config.yaml
+# Minimal
+RUST_LOG=warn ./target/release/simllm serve --config simllm.yaml
 
-# Debug logging
-RUST_LOG=simllm=debug ./simllm --config config.yaml
-
-# Trace logging (verbose)
-RUST_LOG=simllm=trace ./simllm --config config.yaml
-```
-
-### Log Output
-
-```
-2024-01-15T10:30:00.000Z  INFO simllm::server > Starting SimLLM on 127.0.0.1:8080
-2024-01-15T10:30:00.001Z  INFO simllm::config > Loaded 2 profiles
-2024-01-15T10:30:00.001Z  INFO simllm::config > Loaded 3 bot types
-2024-01-15T10:30:00.002Z  INFO simllm::server > Server ready with seed: 42
-```
-
-### Request Logging
-
-```bash
-# Enable request logging
-RUST_LOG=simllm::server::routes=debug ./simllm --config config.yaml
-```
-
-## Local Metrics
-
-### Prometheus Endpoint
-
-```bash
-curl http://localhost:8080/metrics
-```
-
-### Artifacts
-
-```bash
-# Summary
-curl http://localhost:8080/artifacts/summary | jq
-
-# Current load
-curl http://localhost:8080/artifacts/load | jq
-```
-
-## Integration with Local Services
-
-### With Local LLM Gateway
-
-```yaml
-# docker-compose.yaml for local dev
-services:
-  simllm:
-    build: .
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./config.yaml:/config.yaml
-
-  gateway:
-    image: your-gateway:dev
-    ports:
-      - "4000:4000"
-    environment:
-      - UPSTREAM_URL=http://simllm:8080
-```
-
-### With Local Application
-
-```python
-# app.py
-from openai import OpenAI
-
-client = OpenAI(
-    base_url="http://localhost:8080/v1",
-    api_key="dev-key"
-)
-
-response = client.chat.completions.create(
-    model="gpt-4o",
-    messages=[{"role": "user", "content": "Hello"}]
-)
+# Debug
+RUST_LOG=simllm=debug ./target/release/simllm serve --config simllm.yaml
 ```
 
 ## Troubleshooting
@@ -304,38 +257,25 @@ response = client.chat.completions.create(
 ### Port Already in Use
 
 ```bash
-# Find process using port
 lsof -i :8080
-
-# Kill and restart
 pkill simllm
-./simllm --config config.yaml
+./target/release/simllm serve --config simllm.yaml
 ```
 
 ### Config Errors
 
 ```bash
-# Validate config syntax
-cat config.yaml | yq .
+# Validate YAML syntax
+yq . simllm.yaml
 
-# Check for typos
-./simllm --config config.yaml 2>&1 | head -20
-```
-
-### Permission Issues
-
-```bash
-# Make binary executable
-chmod +x simllm
-
-# Check file permissions
-ls -la config.yaml
+# Surface parse/validation errors
+./target/release/simllm serve --config simllm.yaml 2>&1 | head -20
 ```
 
 ## Development Tips
 
-1. **Use `--seed`** for reproducible debugging
-2. **Enable debug logs** for request tracing
-3. **Use constant distributions** for predictable behavior
-4. **Keep configs in version control**
-5. **Test with curl before integrating**
+1. **Set `server.seed`** in config for reproducible debugging.
+2. **Enable debug logs** with `RUST_LOG=simllm=debug` for request tracing.
+3. **Use tight `normal_pos`** distributions for near-constant timing.
+4. **Keep configs in version control.**
+5. **Test with `curl` before integrating** a gateway or client.

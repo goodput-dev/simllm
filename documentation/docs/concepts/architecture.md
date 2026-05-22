@@ -2,341 +2,141 @@
 
 Understanding SimLLM's internal architecture and design decisions.
 
-## System Overview
+## System overview
 
-SimLLM is designed as a high-performance, deterministic LLM behavior simulator. It processes requests through a pipeline that mimics real LLM provider behavior while maintaining full control over timing and outputs.
+SimLLM is a deterministic, synthetic LLM behavior simulator. It processes each request through a pipeline that mimics real provider behavior — latency, errors, streaming cadence, cost — while keeping full, reproducible control over timing and outputs. It never proxies to a real model: every response is generated locally from a seeded RNG.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                           SimLLM Server                             │
+│                           SimLLM Server (Axum)                       │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                     │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────────┐  │
-│  │   HTTP API   │───▶│   Router     │───▶│   Request Handler    │  │
-│  │  (Axum)      │    │              │    │                      │  │
-│  └──────────────┘    └──────────────┘    └──────────┬───────────┘  │
-│                                                      │              │
-│                                                      ▼              │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────────┐  │
-│  │   Profile    │◀───│   Selector   │◀───│   Request Context    │  │
-│  │   Store      │    │              │    │   (model, seed)      │  │
-│  └──────────────┘    └──────────────┘    └──────────────────────┘  │
-│                                                      │              │
-│                                                      ▼              │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────────┐  │
-│  │  Bot Types   │───▶│  Generator   │───▶│   Response Stream    │  │
-│  │              │    │              │    │   (SSE chunks)       │  │
-│  └──────────────┘    └──────────────┘    └──────────────────────┘  │
-│                                                      │              │
-│                                                      ▼              │
-│  ┌──────────────────────────────────────────────────────────────┐  │
-│  │                    Observability Layer                        │  │
-│  │         (OpenTelemetry Traces, Prometheus Metrics)           │  │
-│  └──────────────────────────────────────────────────────────────┘  │
-│                                                                     │
+│  HTTP API ──▶ Router ──▶ Chat handler                               │
+│                              │                                       │
+│                              ▼                                       │
+│   Profile store ◀── model lookup        LoadTracker (sliding RPS)   │
+│                              │                    │                  │
+│                              ▼                    ▼                  │
+│   SeedDispenser ──▶ TokenStreamGenerator ──▶ TimingCalculator       │
+│        (per-request ChaCha8Rng)                   │                  │
+│                              │                    ▼                  │
+│                              ▼            drift interpolation        │
+│                    SSE chunks / JSON                                 │
+│                              │                                       │
+│                              ▼                                       │
+│              Observability (Prometheus metrics, opt-in OTel)        │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-## Crate Structure
+## Crate structure
 
-SimLLM is organized as a Cargo workspace with specialized crates:
+SimLLM is a Cargo workspace of focused crates (see `Cargo.toml`):
 
-```
-simllm/
-├── crates/
-│   ├── simllm-core/       # Core types, config, profiles, bots
-│   ├── simllm-store/      # State management and persistence
-│   ├── simllm-ipc/        # Inter-process communication
-│   ├── simllm-generator/  # Response generation engine
-│   ├── simllm-server/     # HTTP server and API
-│   └── simllm-telemetry/  # Observability (OTel, Prometheus)
-└── src/                   # Binary entry point
-```
+| Crate | Responsibility |
+|-------|----------------|
+| `simllm-core` | Config types, profiles, bots, and the `Distribution` enum |
+| `simllm-store` | Runtime state and optional persistence (`storage.path`) |
+| `simllm-ipc` | Inter-process communication |
+| `simllm-generator` | Response generation: timing, content, errors, abort, degrade |
+| `simllm-server` | Axum HTTP server and OpenAI/Anthropic-compatible routes |
+| `simllm-telemetry` | Prometheus metrics and OpenTelemetry export |
+| `simllm-traffic` | Traffic generator with personas and TUI |
+| `simllm-bench` | Built-in load-testing harness |
+| `simllm-fitter` | Fit profiles from captured traces |
+| `simllm-proxy` | Proxy/forwarding component |
+
+The main binary is `simllm`; run it with `simllm serve --config <file>`.
 
 ### simllm-core
 
-The foundation crate containing:
-
-- **Configuration types**: YAML parsing and validation
-- **Profile definitions**: Latency, tokens, errors, quality settings
-- **Bot types**: Conversation patterns and weights
-- **Distribution types**: Statistical distribution implementations
-
-### simllm-store
-
-Manages runtime state:
-
-- **Profile store**: Loaded profiles and selection logic
-- **Bot store**: Bot configurations and weighted selection
-- **Request tracking**: Active requests, RPS calculation
-- **Persistence**: Optional state persistence to disk
+- **Configuration types** — YAML parsing and validation for `server`, `profiles`, `bots`, `observability`, `storage`.
+- **`Distribution`** — the statistical distributions (`lognormal`, `gamma`, `normal_pos`, `negbin`, `beta`); serde-tagged on the `dist` key.
+- **Profiles** — `ProviderProfile` with `latency`, `tokens`, `streaming`, `errors`, `quality`, `pricing`.
+- **Bots** — weighted prompt-mix definitions and the `BotSelector`.
 
 ### simllm-generator
 
-The response generation engine:
-
-- **Token generation**: Synthetic content with configurable vocabulary
-- **Timing simulation**: TTFT, ITL delays with jitter
-- **Error injection**: Rate limits, timeouts, server errors
-- **Quality degradation**: Refusals, truncation, repetition
+- **`TimingCalculator`** — samples TTFT/ITL with load-aware drift; decides errors, refusals, aborts, and degrade modes.
+- **`TokenStreamGenerator`** — owns one per-request `ChaCha8Rng` and produces streaming token chunks or a complete response.
+- **`ContentGenerator`** — synthetic token content, plus refusal / invalid-JSON / degraded variants.
+- **`SeedDispenser`** — hands out deterministic per-request seeds in arrival order.
 
 ### simllm-server
 
-HTTP server implementation:
+OpenAI-compatible HTTP API plus health, metrics, and artifacts endpoints (see [API Reference](../api/index.md)).
 
-- **OpenAI-compatible API**: `/v1/chat/completions`, `/v1/models`
-- **Health endpoints**: `/health`, `/ready`
-- **Metrics endpoint**: `/metrics`
-- **Artifacts endpoints**: `/artifacts/*`
+## Request flow
 
-### simllm-telemetry
+### 1. Reception
 
-Observability infrastructure:
-
-- **OpenTelemetry**: OTLP exporter, span attributes
-- **Prometheus**: Metrics registry, histogram buckets
-- **Logging**: Structured logging with tracing
-
-## Request Flow
-
-### 1. Request Reception
-
-```rust
-// Incoming request is parsed
+```
 POST /v1/chat/completions
 {
-  "model": "gpt-4o",
+  "model": "openai_like_v1",
   "messages": [...],
-  "stream": true
+  "stream": true,
+  "seed": 123            // optional — pins this request's RNG
 }
 ```
 
-### 2. Profile Selection
+### 2. Profile selection
 
-The router matches the `model` field against configured profiles:
+The handler matches the request's `model` field against configured profile `name`s. `/v1/models` lists those names (owned by `simllm`).
 
-```
-Request model: "gpt-4o"
-         │
-         ▼
-┌─────────────────┐
-│ Profile Lookup  │
-│                 │
-│ gpt-4o ────────▶│ Match found
-│ gpt-4o-mini     │
-│ claude-3        │
-└─────────────────┘
-         │
-         ▼
-   Selected: gpt-4o profile
-```
-
-### 3. Bot Selection
-
-A bot type is selected based on weights:
+### 3. Per-request seeding
 
 ```
-Configured bots:
-  helpdesk:  50% ─┐
-  analyst:   30% ─┼─▶ Weighted random selection
-  tool_user: 20% ─┘
-         │
-         ▼
-   Selected: helpdesk bot
+request.seed present?
+   ├─ yes → use it directly
+   └─ no  → SeedDispenser.next_seed()  =  base_seed + counter * 0x9E3779B97F4A7C15
+                                          (counter increments per request, in arrival order)
+            │
+            ▼
+   ChaCha8Rng::seed_from_u64(seed)   ← one RNG stream for the whole request
 ```
 
-### 4. Load-Aware Adjustments
+See [Determinism](determinism.md) for the full model.
 
-Current RPS affects behavior parameters:
+### 4. Load-aware adjustment
 
-```
-Current RPS: 45
-         │
-         ▼
-┌─────────────────────────────────────┐
-│ Load Drift Interpolation            │
-│                                     │
-│ Baseline TTFT: 200ms               │
-│ Under load:    500ms (at 100 RPS)  │
-│                                     │
-│ Interpolated:  335ms               │
-└─────────────────────────────────────┘
-```
+A sliding-window `LoadTracker` (default 1-second window) computes current RPS. That value is fed into drift interpolation for TTFT, ITL, and the 429 probability. (The `drift.signal` field accepts `rps` or `queue_depth`, but the runtime currently feeds RPS as the drift input regardless.)
 
-### 5. Response Generation
+### 5. Pre-flight checks
 
-The generator produces tokens with appropriate timing:
+Before any tokens, in this fixed order off the single RNG stream: rate limit (429) → server error (500) → refusal. The first that fires short-circuits the response.
+
+### 6. Generation
 
 ```
-┌─────────────────────────────────────────────┐
-│ Token Generation Timeline                    │
-│                                             │
-│ ──┬──────────┬───┬───┬───┬───┬──────────▶  │
-│   │          │   │   │   │   │              │
-│   │   TTFT   │ITL│ITL│ITL│ITL│              │
-│   │  335ms   │45 │52 │48 │50 │              │
-│   │          │ms │ms │ms │ms │              │
-│   ▼          ▼   ▼   ▼   ▼   ▼              │
-│ Request    Token Token Token Token          │
-│ Start        1    2    3    4   ...         │
-└─────────────────────────────────────────────┘
+Token timeline
+ ──┬──────────┬───┬───┬───┬──────▶
+   │   TTFT   │ITL│ITL│ITL│
+   ▼          ▼   ▼   ▼   ▼
+ start       tok1 tok2 tok3 ...
 ```
 
-### 6. Error Injection (if triggered)
+TTFT is sampled (plus drift), a timeout may be injected, then for each token an ITL is sampled and slept before the chunk is emitted. A mid-stream abort or a quality-degrade mode may apply. See [Streaming](streaming.md) and [Error Injection](error-injection.md).
 
-Based on profile error rates:
-
-```
-Error check:
-  Rate limit (429): 1% chance
-  Server error (500): 0.1% chance
-  Timeout: 0.5% chance
-         │
-         ▼
-  Random roll: 0.3%
-         │
-         ▼
-  Trigger: Rate limit error (429)
-```
-
-## Determinism Model
-
-SimLLM achieves reproducibility through careful seeding:
+## Determinism model
 
 ```
-Global Seed (42)
+server.seed (or random nanos if unset)
       │
-      ├──▶ Request 1 Seed: hash(42, request_id_1)
-      │         │
-      │         ├──▶ Profile selection
-      │         ├──▶ Bot selection
-      │         ├──▶ Token content
-      │         ├──▶ Latency sampling
-      │         └──▶ Error decisions
-      │
-      ├──▶ Request 2 Seed: hash(42, request_id_2)
-      │         └──▶ ...
-      │
-      └──▶ Request N Seed: hash(42, request_id_n)
-                └──▶ ...
+      ├─ request 1 → seed = base + 0·k      → ChaCha8Rng → all draws
+      ├─ request 2 → seed = base + 1·k      → ChaCha8Rng → all draws
+      └─ request N → seed = base + (N-1)·k  (k = 0x9E3779B97F4A7C15)
 ```
 
-Each request derives its own RNG from the global seed combined with request-specific data, ensuring:
+A request may instead carry its own `seed`, which is used verbatim. Same `server.seed` + same request order (or same explicit per-request `seed`) ⇒ identical behavior. See [Determinism](determinism.md).
 
-- Same global seed + same request = same behavior
-- Different requests get independent randomness
-- Load order doesn't affect individual request outcomes
+## Streaming architecture
 
-## Streaming Architecture
+SSE is produced with an `async_stream` generator wrapped in Axum's `Sse` (keep-alive every 15s). The generator yields a role chunk, then content chunks paced by sampled ITL sleeps, then a final chunk with `finish_reason: "stop"` — or, on abort, it stops early and the stream surfaces `StreamAborted`. Every stream terminates with `data: [DONE]`. See [Streaming](streaming.md).
 
-SSE streaming is implemented with backpressure-aware channels:
+## Design principles
 
-```
-┌──────────────────────────────────────────────────────────┐
-│ Streaming Pipeline                                        │
-│                                                          │
-│  Generator          Channel         HTTP Response        │
-│  ┌────────┐        ┌───────┐       ┌──────────────┐     │
-│  │ Token  │──────▶│ MPSC  │─────▶│ SSE Encoder  │     │
-│  │ Source │        │ Queue │       │              │     │
-│  └────────┘        └───────┘       └──────────────┘     │
-│       │                                   │              │
-│       │            Backpressure           │              │
-│       ◀───────────────────────────────────┘              │
-│                                                          │
-│  If client slow: Generator pauses                        │
-│  If client disconnects: Stream aborts cleanly            │
-└──────────────────────────────────────────────────────────┘
-```
-
-## Memory Model
-
-SimLLM is designed for low memory footprint:
-
-- **No conversation history storage**: Each request is independent
-- **Streaming output**: Tokens sent immediately, not buffered
-- **Shared profiles**: Profiles loaded once, referenced by all requests
-- **Bounded metrics**: Histogram buckets have fixed cardinality
-
-Typical memory usage:
-
-| Component | Memory |
-|-----------|--------|
-| Base runtime | ~10 MB |
-| Per profile | ~1 KB |
-| Per active request | ~5 KB |
-| Metrics registry | ~500 KB |
-
-## Concurrency Model
-
-SimLLM uses Tokio for async I/O:
-
-```
-┌─────────────────────────────────────────────┐
-│ Tokio Runtime                               │
-│                                             │
-│  ┌─────────────┐  ┌─────────────┐          │
-│  │   Worker    │  │   Worker    │  ...     │
-│  │   Thread    │  │   Thread    │          │
-│  └──────┬──────┘  └──────┬──────┘          │
-│         │                │                  │
-│         ▼                ▼                  │
-│  ┌──────────────────────────────────────┐  │
-│  │         Task Scheduler               │  │
-│  │                                      │  │
-│  │  Request 1 ─┐                        │  │
-│  │  Request 2 ─┼─▶ Cooperative          │  │
-│  │  Request 3 ─┤   Multitasking         │  │
-│  │  ...       ─┘                        │  │
-│  └──────────────────────────────────────┘  │
-└─────────────────────────────────────────────┘
-```
-
-- **Non-blocking I/O**: All network operations are async
-- **Work stealing**: Tasks distributed across worker threads
-- **Cooperative yielding**: Long operations yield to scheduler
-- **Graceful shutdown**: In-flight requests complete on SIGTERM
-
-## Extension Points
-
-### Custom Distributions
-
-Implement the `Distribution` trait:
-
-```rust
-pub trait Distribution: Send + Sync {
-    fn sample(&self, rng: &mut impl Rng) -> f64;
-}
-```
-
-### Custom Token Generators
-
-Implement the `TokenSource` trait:
-
-```rust
-pub trait TokenSource: Send + Sync {
-    fn next_token(&mut self) -> Option<String>;
-}
-```
-
-### Custom Error Modes
-
-Add new error types to the generator's error injection system.
-
-## Performance Characteristics
-
-| Metric | Value |
-|--------|-------|
-| Request overhead | < 1ms |
-| Memory per request | ~5 KB |
-| Max concurrent requests | 10,000+ |
-| Startup time | < 100ms |
-| Shutdown time | < 5s |
-
-## Design Principles
-
-1. **Behavior fidelity over content fidelity**: Timing and error patterns matter more than response content
-2. **Determinism by default**: Same inputs produce same outputs
-3. **Observable by design**: Built-in metrics and tracing
-4. **Minimal dependencies**: Core functionality with optional features
-5. **Configuration over code**: Behavior changes without recompilation
+1. **Behavior fidelity over content fidelity** — timing and error patterns matter more than wording.
+2. **Determinism by default** — same inputs produce same outputs.
+3. **Offline & dependency-light** — no external calls, a small signed binary ([Trust](../trust/index.md)).
+4. **Observable** — built-in Prometheus metrics and opt-in OTel.
+5. **Configuration over code** — change behavior in YAML without recompiling.

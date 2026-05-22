@@ -1,86 +1,103 @@
 # SimLLM
 
-**Synthetic LLM provider for gateway testing**
+**Synthetic LLM provider for gateway testing — signed, dependency-light, fully offline.**
 
-SimLLM is a realism layer for LLM gateways. It acts as a synthetic upstream provider that behaves like real models under load: streaming token timing, refusal and error patterns, cost accounting, and quality degradation.
+SimLLM is a realism layer for LLM gateways. It acts as a synthetic upstream provider that behaves like real models under load: streaming token timing, refusal and error patterns, cost accounting, and quality degradation. Test your LLM infrastructure without spending money on real providers — and without installing an unverifiable dependency into your CI.
 
-Load generators (k6, Locust, JMeter) drive traffic; SimLLM makes the responses realistic without spending money on real providers.
+> **The trustworthy companion to [UltraLLM](https://github.com/cognisoc/ultrallm).** A single signed Rust binary with **no telemetry and no external calls** — it generates every response locally and deterministically — shipped with cosign-signed releases, a CycloneDX SBOM, and SLSA build provenance. Safe to drop into CI and air-gapped test environments. See [Trust & Supply Chain](trust/index.md).
+
+**Zero real tokens spent. Full realism achieved.**
 
 ## Why SimLLM?
 
 LLM infrastructure breaks in ways that ordinary HTTP mocks cannot simulate:
 
-- **Time to first token spikes** under queueing
-- **Token cadence changes** with output length
-- **Partial streams and mid-stream aborts** occur
-- **429 behavior and retry patterns** are provider-specific
-- **Structured outputs fail** at higher rates under stress
+| Challenge | What SimLLM does |
+|-----------|------------------|
+| TTFT spikes under queueing | Load-aware latency drift |
+| Token cadence varies with output length | Realistic inter-token latency distributions |
+| Partial streams and mid-stream aborts | Configurable mid-stream abort probabilities |
+| Provider-specific 429 / retry patterns | Per-profile error injection (with load drift) |
+| Structured-output failures under stress | Quality-degradation modeling |
 
-SimLLM lets you test those behaviors with zero real tokens spent.
+SimLLM lets you stress-test gateway retry logic, timeout handling, circuit breakers, and fallbacks with zero real tokens spent — and because everything is seeded, runs are **reproducible** in CI.
 
 ## Key Features
 
 | Feature | Description |
 |---------|-------------|
-| **OpenAI-compatible API** | Drop-in replacement with streaming SSE |
-| **Provider Profiles** | Model latency, errors, and cost realistically |
-| **Bot Types** | Generate realistic prompt mixes |
-| **Load-aware Drift** | Latency and errors increase with traffic |
-| **Deterministic Seeds** | Repeatable CI runs |
-| **Observability** | OpenTelemetry and Prometheus out of the box |
-| **Single Binary** | Easy Docker and Kubernetes deployment |
+| **OpenAI-compatible API** | Drop-in replacement via `base_url` substitution, with streaming SSE |
+| **Provider Profiles** | Model latency, errors, quality, and cost per synthetic "provider" |
+| **Bot Types** | Weighted prompt mixes (helpdesk, tool_user, summarizer, safety_edge, …) |
+| **Load-aware Drift** | Latency and error rates rise with RPS / queue depth |
+| **Deterministic Seeds** | Same seed → same behavior; reproducible CI runs |
+| **Observability** | Prometheus metrics and opt-in OpenTelemetry export |
+| **Single Binary** | Dependency-light, signed, offline; easy Docker / Kubernetes deploy |
 
 ## Architecture
 
 ```
 ┌─────────────────┐     ┌─────────────┐     ┌─────────────────┐
 │  Load Generator │────>│   Gateway   │────>│     SimLLM      │
-│  (k6, Locust)   │     │  (LiteLLM)  │     │ (synthetic LLM) │
+│  (k6 / Locust /  │     │  (LiteLLM /  │     │ (synthetic LLM) │
+│  simllm-traffic) │     │  UltraLLM)   │     │                 │
 └─────────────────┘     └─────────────┘     └────────┬────────┘
                                                       │
                                             ┌─────────▼─────────┐
                                             │  Metrics/Traces   │
-                                            │ (OTel/Prometheus) │
+                                            │ (Prometheus/OTel) │
                                             └───────────────────┘
 ```
 
-SimLLM integrates at the gateway layer via `base_url` substitution. No SDK hooks required.
+SimLLM integrates at the gateway layer via `base_url` substitution — no SDK hooks required. Because it never calls a real provider, the whole stack runs offline. See [Concepts → Architecture](concepts/architecture.md).
 
 ## Quick Start
 
-**1. Run SimLLM:**
+**1. Build and run SimLLM:**
 
 ```bash
-./simllm --config simllm.yaml
+cargo build --release
+./target/release/simllm serve --config simllm.example.yaml
 ```
 
-**2. Point your gateway:**
+**2. Verify it's up:**
 
 ```bash
-export OPENAI_BASE_URL=http://localhost:8080
+curl http://localhost:8080/health
+curl http://localhost:8080/v1/models
 ```
 
-**3. Run your load test:**
+**3. Point your gateway (or client) at it:**
 
 ```bash
-k6 run tests/llm.js
+export OPENAI_BASE_URL=http://localhost:8080/v1
 ```
+
+The default listen address is `0.0.0.0:8080`; set `server.seed` for reproducible runs.
 
 ## Example Configuration
+
+This matches the shipped `simllm.example.yaml`:
 
 ```yaml
 server:
   listen: 0.0.0.0:8080
-  seed: 42
+  seed: 42                       # reproducible runs
 
 profiles:
-  - name: gpt-4o
+  - name: openai_like_v1
     protocol: openai
+    model_family: chat
     latency:
       ttft_ms:
         dist: lognormal
         p50: 420
         p95: 2400
+        drift:                   # load-aware latency increase
+          signal: rps
+          points:
+            - { at: 0,   add_ms: 0 }
+            - { at: 200, add_ms: 1200 }
       itl_ms:
         dist: normal_pos
         mean: 28
@@ -91,130 +108,77 @@ profiles:
         dist: negbin
         mean: 260
         dispersion: 0.35
+    streaming:
+      abort_midstream:
+        probability: 0.004
     errors:
       http:
         429: { base_prob: 0.002 }
         500: { base_prob: 0.001 }
+    quality:
+      structured_output_invalid_json: { base_prob: 0.01 }
+    pricing:
+      input_per_1k: 0.01
+      output_per_1k: 0.03
 
 bots:
   - name: helpdesk
-    weight: 0.5
+    weight: 0.35
+    prompt_set: helpdesk
   - name: tool_user
-    weight: 0.3
+    weight: 0.25
+    prompt_set: tool_calls
+    tool_call_rate: 0.6
   - name: summarizer
-    weight: 0.2
+    weight: 0.20
+    prompt_set: long_context
+  - name: safety_edge
+    weight: 0.20
+    prompt_set: safety_edge
+    refusal_bias: 1.5
 
 observability:
   prometheus:
     enabled: true
+    listen: 0.0.0.0:9090
 ```
 
-## Bot Types
-
-Bot types shape the request mix and stress different gateway behaviors:
-
-| Bot Type | Description |
-|----------|-------------|
-| `helpdesk` | Short answers, fast TTFT |
-| `analyst` | Longer reasoning, structured summaries |
-| `tool_user` | Tool calls, structured outputs |
-| `retriever` | Large context windows, citations |
-| `summarizer` | Long prompts and outputs |
-| `safety_edge` | Higher refusal probabilities |
-| `conversational` | Multi-turn, high context reuse |
-
-## Create Profiles from Production Traces
-
-The most powerful SimLLM workflow: **capture real LLM traces and replay them in testing**.
-
-```
-┌──────────────┐      ┌──────────────┐      ┌──────────────┐      ┌──────────────┐
-│  Production  │─────►│   Capture    │─────►│   Analyze    │─────►│   SimLLM     │
-│  LLM Calls   │      │   Traces     │      │   & Profile  │      │   Bench      │
-└──────────────┘      └──────────────┘      └──────────────┘      └──────────────┘
-     Real $$$              JSONL              YAML Config         Zero Cost Test
-```
-
-**Why profile from traces?**
-
-- Test against **actual latency distributions**, not guesses
-- Catch gateway regressions **before production**
-- Model **real load patterns** for capacity planning
-
-[:octicons-arrow-right-24: Create profiles from traces](guides/trace-to-profile.md){ .md-button .md-button--primary }
-
-## Built-in Benchmarking
-
-SimLLM includes a load testing harness with real-time TUI:
-
-```bash
-# Benchmark with LiteLLM gateway
-simllm bench --gateway litellm --demo-profile gpt4-like --duration 5m
-
-# Use a custom profile from production traces
-simllm bench --gateway portkey -f my-profile.yaml --concurrency 50
-```
-
-<div class="grid" markdown>
-
-```
-┌────────────────────────────────────────────┐
-│ SimLLM Bench     Gateway: LiteLLM   02:30  │
-├────────────────────────────────────────────┤
-│ Progress [███████████████░░░░░░░░░░░] 62%  │
-├────────────────────────────────────────────┤
-│ RPS: 142.3        TTFT p50: 487ms          │
-│ Active: 10        TTFT p95: 2134ms         │
-│ Success: 99.2%    Total p50: 1.2s          │
-├────────────────────────────────────────────┤
-│ RPS: ▁▂▃▅▆▇█▇▆▅▄▃▂▃▄▅▆▇█▇▆▅▃▂▁▂▃▄▅▆       │
-└────────────────────────────────────────────┘
-```
-
-| Demo Profile | TTFT p50 | Use Case |
-|--------------|----------|----------|
-| `gpt4-like` | 450ms | Standard testing |
-| `gpt4-mini-like` | 180ms | Fast responses |
-| `claude3-like` | 800ms | Slow TTFT |
-| `error-prone` | 500ms | 15% errors |
-| `high-load` | 300ms | Drift testing |
-
-</div>
+See [Configuration](configuration/index.md) for the full schema and [Concepts](concepts/index.md) for how each field shapes behavior.
 
 ## Next Steps
 
 <div class="grid cards" markdown>
 
--   :material-chart-timeline:{ .lg .middle } **Trace to Profile**
-
-    ---
-
-    Create SimLLM profiles from production LLM traces
-
-    [:octicons-arrow-right-24: Guide](guides/trace-to-profile.md)
-
 -   :material-rocket-launch:{ .lg .middle } **Getting Started**
 
     ---
 
-    Install SimLLM and run your first test in 5 minutes
+    Install SimLLM and run your first test in minutes
 
     [:octicons-arrow-right-24: Quick Start](getting-started/quickstart.md)
 
--   :material-cog:{ .lg .middle } **Configuration**
+-   :material-cog:{ .lg .middle } **Concepts**
 
     ---
 
-    Learn how to configure profiles, bots, and observability
+    Latency drift, ITL distributions, error injection, determinism
 
-    [:octicons-arrow-right-24: Configuration Guide](configuration/index.md)
+    [:octicons-arrow-right-24: Concepts](concepts/index.md)
 
--   :material-speedometer:{ .lg .middle } **Load Testing**
+-   :material-shield-check:{ .lg .middle } **Trust & Supply Chain**
 
     ---
 
-    Benchmark your gateway with `simllm bench`
+    Signed, SBOM'd, SLSA-attested, offline by design
 
-    [:octicons-arrow-right-24: Load Testing](integration/load-testing.md)
+    [:octicons-arrow-right-24: Trust](trust/index.md)
+
+-   :material-speedometer:{ .lg .middle } **Integration**
+
+    ---
+
+    Wire SimLLM into your gateway and load tests
+
+    [:octicons-arrow-right-24: Integration](integration/index.md)
 
 </div>

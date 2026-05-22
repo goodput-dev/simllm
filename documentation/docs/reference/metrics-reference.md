@@ -145,7 +145,10 @@ Time to first token in seconds.
 | `bot_type` | Selected bot type | `helpdesk` |
 | `model` | Requested model name | `gpt-4o` |
 
-**Buckets:** 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10 seconds
+!!! note "No custom buckets"
+    SimLLM registers histograms with the exporter defaults (`PrometheusBuilder::new()`); no
+    custom bucket boundaries are configured. Exact `_bucket`/quantile output depends on the
+    `metrics-exporter-prometheus` defaults.
 
 **Example queries:**
 
@@ -179,8 +182,6 @@ Inter-token latency in seconds.
 | `bot_type` | Selected bot type | `helpdesk` |
 | `model` | Requested model name | `gpt-4o` |
 
-**Buckets:** 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1 seconds
-
 **Example queries:**
 
 ```promql
@@ -203,8 +204,6 @@ Total request duration in seconds.
 | `profile` | Selected profile name | `gpt-4o` |
 | `bot_type` | Selected bot type | `helpdesk` |
 | `model` | Requested model name | `gpt-4o` |
-
-**Buckets:** 0.1, 0.5, 1, 2.5, 5, 10, 30, 60 seconds
 
 **Example queries:**
 

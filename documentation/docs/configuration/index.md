@@ -64,15 +64,17 @@ profiles:
 
 bots:
   - name: default
-    weight: 1.0
+    weight: 1.0          # All bot weights must sum to 1.0
+    prompt_set: helpdesk # Required
 ```
 
-## Environment Variable Overrides
+## CLI Overrides
 
-Some settings can be overridden via CLI flags:
+A few server settings can be overridden via `serve` CLI flags (`serve` is the default
+subcommand, so it may be omitted):
 
 ```bash
-simllm --config simllm.yaml \
+simllm serve --config simllm.yaml \
        --listen 0.0.0.0:9000 \
        --storage /var/lib/simllm
 ```

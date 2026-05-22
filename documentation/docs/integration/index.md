@@ -19,7 +19,7 @@ SimLLM is designed to slot into existing LLM infrastructure with minimal changes
          │
          ▼
 ┌─────────────────┐
-│    Gateway      │  ← LiteLLM, Portkey, custom
+│    Gateway      │  ← UltraLLM, LiteLLM, Portkey, custom
 │   (optional)    │
 └────────┬────────┘
          │
@@ -29,31 +29,43 @@ SimLLM is designed to slot into existing LLM infrastructure with minimal changes
 └─────────────────┘
 ```
 
+SimLLM ships layered Docker Compose templates
+([`docker/templates/`](https://github.com/cognisoc/simllm/tree/main/docker/templates))
+for the LiteLLM and Portkey gateways, plus the native `simllm-traffic` load
+generator — so you can stand up a realistic gateway-under-test stack quickly.
+
 ## Sections
 
 | Section | Description |
 |---------|-------------|
-| [Gateway Setup](gateways.md) | LiteLLM, Portkey, custom gateways |
+| [Gateway Setup](gateways.md) | UltraLLM, LiteLLM, Portkey, custom gateways |
 | [CI/CD Testing](testing.md) | GitHub Actions, GitLab CI integration |
-| [Load Testing](load-testing.md) | k6, Locust, JMeter examples |
+| [Load Testing](load-testing.md) | The `simllm-traffic` generator, plus k6/Locust |
 
 ## Quick Integration
 
 ### Direct (No Gateway)
 
 ```bash
-export OPENAI_BASE_URL=http://localhost:8080
-export OPENAI_API_KEY=sk-simllm
+export OPENAI_BASE_URL=http://localhost:8080/v1
+export OPENAI_API_KEY=sk-simllm   # any non-empty value; SimLLM does not auth
 
 # Your existing code works unchanged
 python your_app.py
 ```
 
-### With LiteLLM
+### With a Gateway (LiteLLM / Portkey / UltraLLM)
+
+Point the gateway's provider `api_base` at SimLLM and run it. Using the bundled
+templates:
 
 ```bash
-export OPENAI_API_BASE=http://localhost:8080
-litellm --config config.yaml
+SIMLLM_CONFIG=$(pwd)/simllm.example.yaml \
+LITELLM_CONFIG=$(pwd)/docker/configs/litellm_config.yaml \
+  docker compose \
+    -f docker/templates/compose-base.yaml \
+    -f docker/templates/compose-litellm.yaml \
+    up
 ```
 
 ### With k6
