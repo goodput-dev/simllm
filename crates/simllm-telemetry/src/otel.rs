@@ -1,11 +1,15 @@
-use opentelemetry::trace::TracerProvider;
+use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::WithExportConfig;
-use opentelemetry_sdk::{runtime, trace as sdktrace, Resource};
+use opentelemetry_sdk::{trace::SdkTracerProvider, Resource};
 use opentelemetry::KeyValue;
+use std::sync::OnceLock;
 use tracing::info;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::TelemetryError;
+
+// otel 0.32 removed the global shutdown fn; keep a handle to shut down gracefully.
+static PROVIDER: OnceLock<SdkTracerProvider> = OnceLock::new();
 
 /// Initialize OpenTelemetry tracing with OTLP exporter
 pub fn init_otel(endpoint: &str, service_name: &str) -> Result<(), TelemetryError> {
@@ -18,20 +22,25 @@ pub fn init_otel(endpoint: &str, service_name: &str) -> Result<(), TelemetryErro
         .build()
         .map_err(|e| TelemetryError::Otel(e.to_string()))?;
 
-    // Create tracer provider
-    let tracer_provider = sdktrace::TracerProvider::builder()
-        .with_batch_exporter(exporter, runtime::Tokio)
-        .with_resource(Resource::new(vec![
+    // Create tracer provider (otel_sdk 0.32: SdkTracerProvider; batch exporter no
+    // longer takes a runtime; Resource is built via its builder).
+    let resource = Resource::builder()
+        .with_attributes(vec![
             KeyValue::new("service.name", service_name.to_string()),
             KeyValue::new("service.version", env!("CARGO_PKG_VERSION")),
-        ]))
+        ])
+        .build();
+    let tracer_provider = SdkTracerProvider::builder()
+        .with_batch_exporter(exporter)
+        .with_resource(resource)
         .build();
 
     // Create OpenTelemetry tracing layer
     let tracer = tracer_provider.tracer("simllm");
     let otel_layer = tracing_opentelemetry::layer().with_tracer(tracer);
 
-    // Initialize global tracer provider
+    // Keep a handle for graceful shutdown, then install globally.
+    let _ = PROVIDER.set(tracer_provider.clone());
     opentelemetry::global::set_tracer_provider(tracer_provider);
 
     // Set up tracing subscriber with OpenTelemetry layer
@@ -57,7 +66,9 @@ pub fn init_tracing_only() {
 
 /// Shutdown OpenTelemetry gracefully
 pub fn shutdown_otel() {
-    opentelemetry::global::shutdown_tracer_provider();
+    if let Some(provider) = PROVIDER.get() {
+        let _ = provider.shutdown();
+    }
 }
 
 /// LLM-specific span attributes for observability

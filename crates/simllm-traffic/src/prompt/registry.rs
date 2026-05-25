@@ -1,6 +1,6 @@
 //! Prompt registry for managing and selecting prompts.
 
-use rand::Rng;
+use rand::{Rng, RngExt};
 use std::collections::HashMap;
 
 use super::{builtin, PromptCategory, PromptConfig, PromptDefaults, PromptTemplate, ResolvedPrompt, VariableValues};

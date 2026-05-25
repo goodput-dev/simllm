@@ -2,6 +2,7 @@
 
 use futures_util::StreamExt;
 use rand::SeedableRng;
+use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

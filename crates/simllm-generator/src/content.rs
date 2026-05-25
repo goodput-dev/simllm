@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::{Rng, RngExt};
 
 /// Content generator for synthetic responses
 pub struct ContentGenerator {

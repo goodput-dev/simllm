@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::{Rng, RngExt}; // rand 0.10: Rng = core trait (bounds), RngExt = .random()
 use rand_distr::{Beta, Gamma, LogNormal, Normal};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

@@ -40,10 +40,10 @@ bytes = "1"
 
 # TUI dashboard
 ratatui = "0.29"
-crossterm = "0.28"
+crossterm = "0.29"
 
 # Process monitoring
-procfs = "0.17"
+procfs = "0.18"
 
 # Metrics export
 metrics.workspace = true

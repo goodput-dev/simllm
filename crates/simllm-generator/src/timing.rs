@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::{Rng, RngExt};
 use simllm_core::config::{ProviderProfile, DriftConfig, interpolate_drift, interpolate_drift_prob};
 
 /// Timing calculator for TTFT and ITL with load-aware drift
