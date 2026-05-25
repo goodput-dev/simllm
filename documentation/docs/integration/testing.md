@@ -32,9 +32,9 @@ jobs:
         run: |
           docker run -d --name simllm \
             -p 8080:8080 \
-            -v ${{ github.workspace }}/simllm-config.yaml:/config.yaml \
-            simllm/simllm:latest \
-            --config /config.yaml --seed 42
+            -v ${{ github.workspace }}/simllm-config.yaml:/etc/simllm/config.yaml:ro \
+            simllm:latest serve --config /etc/simllm/config.yaml
+          # Set server.seed in the config for deterministic runs
 
       - name: Wait for SimLLM
         run: |
@@ -91,8 +91,8 @@ jobs:
         run: |
           docker run -d --name simllm \
             -p 8080:8080 \
-            -v ${{ github.workspace }}/${{ matrix.scenario.config }}:/config.yaml \
-            simllm/simllm:latest
+            -v ${{ github.workspace }}/${{ matrix.scenario.config }}:/etc/simllm/config.yaml:ro \
+            simllm:latest
 
       - name: Run tests
         run: pytest tests/ -m ${{ matrix.scenario.name }}
@@ -112,7 +112,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       simllm:
-        image: simllm/simllm:latest
+        image: simllm:latest
         ports:
           - 8080:8080
     steps:
@@ -137,7 +137,7 @@ test:
   stage: test
   image: python:3.11
   services:
-    - name: simllm/simllm:latest
+    - name: simllm:latest
       alias: simllm
   before_script:
     - pip install -r requirements.txt
@@ -166,7 +166,7 @@ jobs:
   test:
     docker:
       - image: python:3.11
-      - image: simllm/simllm:latest
+      - image: simllm:latest
         name: simllm
 
     steps:
@@ -316,6 +316,10 @@ def test_deterministic_responses():
 
 ## Test Configuration Files
 
+Distributions are `lognormal` (`p50`/`p95`), `gamma` (`shape`/`scale`),
+`normal_pos` (`mean`/`jitter_pct`), and `negbin` (`mean`/`dispersion`). For
+near-constant timing, use a `normal_pos` with `jitter_pct: 0`.
+
 ### Normal Operations
 
 ```yaml
@@ -326,20 +330,27 @@ server:
 
 profiles:
   - name: gpt-4o
+    protocol: openai
     latency:
-      ttft:
-        type: constant
-        value_ms: 100
-      itl:
-        type: constant
-        value_ms: 20
+      ttft_ms:
+        dist: normal_pos
+        mean: 100
+        jitter_pct: 0
+      itl_ms:
+        dist: normal_pos
+        mean: 20
+        jitter_pct: 0
     tokens:
-      output:
-        type: constant
-        value: 50
+      output_len_tokens:
+        dist: negbin
+        mean: 50
+        dispersion: 5
 ```
 
 ### Error Scenarios
+
+Error injection lives under `errors.http`, keyed by status code, with a
+`base_prob` (and optional `drift`).
 
 ```yaml
 # configs/error-prone.yaml
@@ -349,21 +360,34 @@ server:
 
 profiles:
   - name: rate-limited-model
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 100, jitter_pct: 10 }
+      itl_ms:  { dist: normal_pos, mean: 20, jitter_pct: 10 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 50, dispersion: 1 }
     errors:
-      rate_limit:
-        rate: 0.20
-        retry_after_ms: 1000
+      http:
+        429: { base_prob: 0.20 }
 
   - name: server-error-model
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 100, jitter_pct: 10 }
+      itl_ms:  { dist: normal_pos, mean: 20, jitter_pct: 10 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 50, dispersion: 1 }
     errors:
-      server_error:
-        rate: 0.15
+      http:
+        500: { base_prob: 0.15 }
 
   - name: slow-model
+    protocol: openai
     latency:
-      ttft:
-        type: constant
-        value_ms: 5000
+      ttft_ms: { dist: normal_pos, mean: 5000, jitter_pct: 0 }
+      itl_ms:  { dist: normal_pos, mean: 20, jitter_pct: 10 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 50, dispersion: 1 }
 ```
 
 ### High Latency
@@ -376,15 +400,21 @@ server:
 
 profiles:
   - name: gpt-4o
+    protocol: openai
     latency:
-      ttft:
-        type: lognormal
-        p50_ms: 2000
-        p95_ms: 5000
-      itl:
-        type: lognormal
-        p50_ms: 100
-        p95_ms: 300
+      ttft_ms:
+        dist: lognormal
+        p50: 2000
+        p95: 5000
+      itl_ms:
+        dist: normal_pos
+        mean: 100
+        jitter_pct: 30
+    tokens:
+      output_len_tokens:
+        dist: negbin
+        mean: 100
+        dispersion: 0.4
 ```
 
 ## Test Assertions

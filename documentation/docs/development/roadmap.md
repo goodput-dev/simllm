@@ -1,218 +1,66 @@
 # Roadmap
 
-Future plans and upcoming features for SimLLM.
+This roadmap mirrors [`docs/roadmap.md`](https://github.com/cognisoc/simllm/blob/main/docs/roadmap.md)
+in the repository. It is **gateway-first** and focused on maximum realism;
+phases are ordered by dependency rather than by date.
 
-## Current Status
+## Phase 1: Core realism engine
 
-SimLLM is in active development. Core functionality is stable and suitable for production testing environments.
+- OpenAI-compatible chat/completions with streaming SSE
+- Provider profile engine (latency, tokens, errors, pricing)
+- Load-aware drift for TTFT, error rates, and refusals
+- Deterministic mode with seeded randomness
+- Single static binary build
 
-### Stable Features
+## Phase 2: Gateway integration hardening
 
-- OpenAI-compatible chat completions API
-- SSE streaming with realistic timing
-- Multiple profile and bot type support
-- Statistical distributions (lognormal, gamma, beta, normal, negbin)
-- Load-aware behavior drift
-- Deterministic seeding
-- Error injection (429, 500, timeouts)
-- Quality degradation (refusals, truncation)
-- Prometheus metrics
-- OpenTelemetry tracing
-- Health and readiness endpoints
-- Artifacts endpoints for CI/CD
+- Gateway presets for LiteLLM and Portkey
+- Base-URL substitution docs and test harnesses
+- Prometheus and OTel exporters with stable metric names
+- CI-friendly JSON artifacts (summary, cost, errors)
 
-## Planned Features
+## Phase 3: Bot types and prompt mixes
 
-### Near Term
+- Built-in bot types with configurable weights
+- Multi-turn conversation simulation
+- Tool-call and structured-output stress modes
+- Prompt-set management and tagging
 
-#### Multi-turn Conversation Simulation
+## Phase 4: Maximum realism features
 
-Simulate realistic multi-turn conversations with context-aware responses.
+- Partial streams and mid-stream abort profiles
+- Retry and fallback cost-amplification models
+- Quality degradation modes with load sensitivity
+- Cross-metric correlations (length vs. token cadence)
 
-```yaml
-conversations:
-  memory_length: 10
-  context_influence: 0.3
-```
+## Phase 5: Profile fitting tools
 
-#### Function Calling / Tool Use
+- Import traces and fit profile parameters (`simllm fit`, capture via `simllm proxy`)
+- Baseline vs. under-load regression detection
+- Profile validation and calibration reports
 
-Simulate OpenAI function calling and tool use patterns.
+## Phase 6: Protocol expansion
 
-```yaml
-profiles:
-  - name: gpt-4o
-    tools:
-      call_rate: 0.3
-      parallel_calls: true
-      execution_time:
-        type: lognormal
-        p50_ms: 500
-        p95_ms: 2000
-```
+- Anthropic-style messages and streaming semantics
+- Multi-provider profile composition per gateway policy
 
-#### Structured Output
+## Credibility & Supply-Chain Signals
 
-Simulate JSON mode and structured outputs.
+Cheap, legitimate signals that make the trust narrative independently checkable.
 
-```yaml
-profiles:
-  - name: gpt-4o
-    structured_output:
-      json_mode: true
-      schema_compliance: 0.99
-```
+**Implemented:** OpenSSF Scorecard, `cargo-deny`, CodeQL, Dependabot, and SLSA
+Build L2 provenance (see
+[`COMPLIANCE_OSSF.md`](https://github.com/cognisoc/simllm/blob/main/docs/COMPLIANCE_OSSF.md)).
 
-### Medium Term
+**Planned / manual:** OpenSSF Best Practices badge ([bestpractices.dev](https://www.bestpractices.dev)),
+branch protection + signed commits + code scanning, and landscape/awesome-list
+submissions.
 
-#### Vision/Multi-modal Support
+**Guardrail:** never display a certification not held — every badge is earned,
+automated, or a clearly-labelled self-assessment.
 
-Simulate vision API endpoints for multi-modal testing.
+## Contributing to the Roadmap
 
-```yaml
-profiles:
-  - name: gpt-4o
-    vision:
-      enabled: true
-      processing_time:
-        type: lognormal
-        p50_ms: 1000
-        p95_ms: 3000
-```
-
-#### Embedding API
-
-Simulate embedding endpoints.
-
-```yaml
-endpoints:
-  embeddings:
-    enabled: true
-    latency:
-      type: lognormal
-      p50_ms: 50
-      p95_ms: 150
-    dimension: 1536
-```
-
-#### Anthropic API Compatibility
-
-Native Anthropic Claude API format support.
-
-```yaml
-protocols:
-  - openai
-  - anthropic
-```
-
-#### Batch API
-
-Simulate batch processing endpoints.
-
-```yaml
-endpoints:
-  batch:
-    enabled: true
-    processing_time:
-      type: lognormal
-      p50_ms: 60000
-      p95_ms: 300000
-```
-
-### Long Term
-
-#### Chaos Engineering Mode
-
-Advanced failure injection for resilience testing.
-
-```yaml
-chaos:
-  enabled: true
-  scenarios:
-    - type: network_partition
-      duration_ms: 5000
-      probability: 0.01
-    - type: latency_spike
-      multiplier: 10
-      probability: 0.05
-```
-
-#### Real Provider Learning
-
-Learn timing patterns from real provider traffic.
-
-```bash
-simllm learn --provider openai --duration 1h --output learned-profile.yaml
-```
-
-#### Distributed Mode
-
-Coordinated multi-instance operation for distributed testing.
-
-```yaml
-cluster:
-  enabled: true
-  coordinator: http://simllm-coordinator:9000
-  instance_id: simllm-1
-```
-
-#### Web UI
-
-Visual configuration and monitoring interface.
-
-```bash
-simllm serve --ui --port 8081
-```
-
-## Version History
-
-### v0.1.0 (Current)
-
-- Initial release
-- OpenAI-compatible API
-- Core distribution types
-- Prometheus metrics
-- OpenTelemetry tracing
-- Docker support
-
-## Contributing to Roadmap
-
-We welcome input on the roadmap:
-
-1. **Feature Requests**: Open an issue with `[Feature]` prefix
-2. **Use Cases**: Share your testing scenarios
-3. **Priorities**: Vote on existing feature requests
-4. **Implementation**: Contribute PRs for planned features
-
-## Feature Voting
-
-Vote for features by adding a thumbs-up reaction to the corresponding GitHub issue.
-
-| Feature | Issue | Votes |
-|---------|-------|-------|
-| Function Calling | #12 | Vote |
-| Vision Support | #15 | Vote |
-| Anthropic API | #18 | Vote |
-| Batch API | #21 | Vote |
-
-## Release Schedule
-
-- **Patch releases**: As needed for bug fixes
-- **Minor releases**: Monthly with new features
-- **Major releases**: Annually with breaking changes
-
-## Deprecation Policy
-
-- Features are deprecated with one minor version notice
-- Deprecated features are removed in the next major version
-- Critical security fixes may bypass deprecation
-
-## Feedback
-
-Share feedback on the roadmap:
-
-- GitHub Issues: Feature requests and bug reports
-- GitHub Discussions: General questions and ideas
-- Discord: Real-time community discussion
-
-Your input helps prioritize development efforts!
+- **Feature requests:** open a GitHub issue.
+- **Use cases:** share your gateway-testing scenarios.
+- **Implementation:** PRs against `main` are welcome — see [Contributing](contributing.md).

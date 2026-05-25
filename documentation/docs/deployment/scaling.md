@@ -26,26 +26,29 @@ SimLLM is designed to be horizontally scalable:
 
 ### Multiple Instances
 
+The seed is defined in the config file (`server.seed`). Mount the same config
+into each instance to share it; there is no `--seed` CLI flag on `serve`.
+
 ```yaml
 # docker-compose.yaml
 services:
   simllm-1:
-    image: simllm/simllm:latest
+    image: simllm:latest
     ports:
       - "8081:8080"
-    command: ["--config", "/config.yaml", "--seed", "42"]
+    command: ["serve", "--config", "/config.yaml"]
 
   simllm-2:
-    image: simllm/simllm:latest
+    image: simllm:latest
     ports:
       - "8082:8080"
-    command: ["--config", "/config.yaml", "--seed", "42"]
+    command: ["serve", "--config", "/config.yaml"]
 
   simllm-3:
-    image: simllm/simllm:latest
+    image: simllm:latest
     ports:
       - "8083:8080"
-    command: ["--config", "/config.yaml", "--seed", "42"]
+    command: ["serve", "--config", "/config.yaml"]
 
   nginx:
     image: nginx:alpine
@@ -191,13 +194,13 @@ upstream simllm {
 # Fast model deployment
 services:
   simllm-fast:
-    image: simllm/simllm:latest
+    image: simllm:latest
     volumes:
       - ./fast-config.yaml:/config.yaml
 
 # Slow model deployment
   simllm-slow:
-    image: simllm/simllm:latest
+    image: simllm:latest
     volumes:
       - ./slow-config.yaml:/config.yaml
 ```
@@ -253,26 +256,18 @@ Example:
 
 ### Tokio Runtime
 
+SimLLM uses the multi-threaded Tokio runtime. Cap the worker pool with the
+standard Tokio environment variable when pinning instances to specific cores:
+
 ```bash
-# Increase worker threads
-TOKIO_WORKER_THREADS=4 simllm --config config.yaml
+TOKIO_WORKER_THREADS=4 simllm serve --config config.yaml
 ```
 
-### Connection Pooling
+### Scale Out, Not Up
 
-For upstream connections (if any):
-
-```yaml
-server:
-  connection_pool_size: 100
-```
-
-### Streaming Buffer
-
-```yaml
-server:
-  stream_buffer_size: 64  # Chunks per request
-```
+SimLLM is intentionally minimal: it has no upstream connection pool (it never
+calls out) and no tunable stream buffer. To raise capacity, add replicas behind
+a load balancer rather than tuning per-instance internals.
 
 ## Monitoring Scaled Deployments
 
@@ -302,8 +297,11 @@ rate(simllm_requests_total[1m]) by (instance)
 ### Capacity Planning
 
 ```promql
-# Headroom calculation
-1 - (sum(rate(simllm_requests_total[5m])) / sum(simllm_max_requests))
+# In-flight load across the fleet
+sum(simllm_active_requests)
+
+# Throughput vs. a target capacity you define (replace TARGET_RPS)
+sum(rate(simllm_requests_total[5m])) / TARGET_RPS
 ```
 
 ## Auto-Scaling Strategies
@@ -373,16 +371,27 @@ Single instance: 100 RPS → high drift
 
 ### Simulating High Load
 
-To test high-load behavior with multiple instances:
+Drift is configured with a `drift` block keyed on a `signal` (`rps` or
+`queue_depth`) and a set of interpolation `points`. When running multiple
+instances, lower the per-instance drift points so the fleet reaches its degraded
+band at a lower per-instance RPS:
 
 ```yaml
-# Use lower threshold per instance
 profiles:
   - name: gpt-4o
+    protocol: openai
     latency:
-      ttft:
-        under_load:
-          rps_threshold: 30  # Lower for distributed testing
+      ttft_ms:
+        dist: lognormal
+        p50: 200
+        p95: 500
+        drift:
+          signal: rps
+          points:
+            # Per-instance thresholds, lowered for a 3-replica fleet
+            - { at: 0, add_ms: 0 }
+            - { at: 30, add_ms: 300 }
+            - { at: 60, add_ms: 1500 }
 ```
 
 ### Aggregate Load Awareness

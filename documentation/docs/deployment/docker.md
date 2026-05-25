@@ -2,17 +2,46 @@
 
 Running SimLLM in Docker containers.
 
-## Quick Start
+SimLLM ships a multi-stage [`docker/Dockerfile`](https://github.com/cognisoc/simllm/blob/main/docker/Dockerfile)
+that builds a single `simllm` binary into a minimal `debian:bookworm-slim`
+runtime image running as a non-root user. The image carries no provider
+credentials and makes no outbound calls — SimLLM generates responses locally,
+so containers run fully offline.
 
-### Pull and Run
+!!! note "Signed images, verifiable supply chain"
+    Released artifacts (binaries and images) are **cosign-signed** and published
+    with a CycloneDX SBOM and SLSA build provenance. Verify before pulling into
+    CI — see [Supply-Chain Provenance](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md).
+    When you build locally from the `Dockerfile`, the resulting image inherits
+    the same dependency-light, no-phone-home posture.
+
+## Build the Image
+
+```bash
+# From the repository root
+docker build -t simllm:latest -f docker/Dockerfile .
+```
+
+Image details (from `docker/Dockerfile`):
+
+- Builder: `rust:1.75-slim`
+- Runtime: `debian:bookworm-slim`
+- User: `simllm` (non-root)
+- Config path: `/etc/simllm/config.yaml`
+- Data path: `/var/lib/simllm`
+- Exposed ports: `8080` (API + metrics), `9090` (Prometheus listen)
+- Entrypoint: `simllm`, default command `serve --config /etc/simllm/config.yaml`
+- Built-in `HEALTHCHECK` against `/health`
+
+## Run
 
 ```bash
 docker run -d \
   --name simllm \
   -p 8080:8080 \
-  -v $(pwd)/config.yaml:/config.yaml \
-  simllm/simllm:latest \
-  --config /config.yaml
+  -p 9090:9090 \
+  -v "$(pwd)/simllm.example.yaml:/etc/simllm/config.yaml:ro" \
+  simllm:latest
 ```
 
 ### Verify
@@ -20,116 +49,112 @@ docker run -d \
 ```bash
 docker logs simllm
 curl http://localhost:8080/health
+curl http://localhost:8080/v1/models
 ```
-
-## Docker Images
-
-### Available Tags
-
-| Tag | Description |
-|-----|-------------|
-| `latest` | Latest stable release |
-| `x.y.z` | Specific version |
-| `main` | Latest main branch build |
-
-### Image Details
-
-```bash
-docker inspect simllm/simllm:latest
-```
-
-- Base: `debian:bookworm-slim`
-- Size: ~30MB
-- User: `simllm` (non-root)
-- Exposed ports: 8080
 
 ## Configuration
 
 ### Volume Mount
 
-```bash
-docker run -d \
-  -v $(pwd)/config.yaml:/config.yaml \
-  simllm/simllm:latest \
-  --config /config.yaml
-```
-
-### Environment Variables
+The default command loads `/etc/simllm/config.yaml`. Mount your config there:
 
 ```bash
 docker run -d \
-  -e SIMLLM_LISTEN=0.0.0.0:8080 \
-  -e SIMLLM_SEED=42 \
-  -e RUST_LOG=info \
-  simllm/simllm:latest
+  -v "$(pwd)/simllm.yaml:/etc/simllm/config.yaml:ro" \
+  simllm:latest
 ```
 
-### Config via Docker Secrets
+To use a different path, override the command:
 
 ```bash
-# Create secret
-echo "server: {listen: 0.0.0.0:8080}" | docker secret create simllm-config -
-
-# Use in swarm
-docker service create \
-  --secret simllm-config \
-  simllm/simllm:latest \
-  --config /run/secrets/simllm-config
+docker run -d \
+  -v "$(pwd)/configs:/configs:ro" \
+  simllm:latest serve --config /configs/my-config.yaml
 ```
+
+### Logging Verbosity
+
+```bash
+docker run -d \
+  -e RUST_LOG=simllm=info \
+  -v "$(pwd)/simllm.yaml:/etc/simllm/config.yaml:ro" \
+  simllm:latest
+```
+
+The seed for deterministic runs is set in the config file (`server.seed`),
+not via an environment variable.
 
 ## Docker Compose
 
-### Basic Setup
+SimLLM ships ready-to-use compose templates under
+[`docker/templates/`](https://github.com/cognisoc/simllm/tree/main/docker/templates).
+They are layered: a base file defines the SimLLM service, and gateway overlays
+add a gateway in front of it.
 
-```yaml
-# docker-compose.yaml
-services:
-  simllm:
-    image: simllm/simllm:latest
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./config.yaml:/config.yaml
-    command: ["--config", "/config.yaml"]
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
+| Template | Purpose |
+|----------|---------|
+| `compose-base.yaml` | SimLLM service alone (build + health check + bench network) |
+| `compose-litellm.yaml` | LiteLLM gateway overlay (`ghcr.io/berriai/litellm:main-latest`) |
+| `compose-portkey.yaml` | Portkey gateway overlay (`portkeyai/gateway:latest`) |
+
+### SimLLM Only
+
+`compose-base.yaml` builds the image from `docker/Dockerfile` and requires a
+config file via the `SIMLLM_CONFIG` variable:
+
+```bash
+SIMLLM_CONFIG=$(pwd)/simllm.example.yaml \
+  docker compose -f docker/templates/compose-base.yaml up
 ```
 
-### With Observability Stack
+It publishes `${SIMLLM_PORT:-8080}` and `${SIMLLM_METRICS_PORT:-9090}` and waits
+on a `/health` health check before reporting healthy.
+
+### SimLLM + LiteLLM Gateway
+
+Layer the LiteLLM overlay on top of the base. The overlay starts only after the
+SimLLM service reports healthy (`depends_on: condition: service_healthy`):
+
+```bash
+SIMLLM_CONFIG=$(pwd)/simllm.example.yaml \
+LITELLM_CONFIG=$(pwd)/docker/configs/litellm_config.yaml \
+  docker compose \
+    -f docker/templates/compose-base.yaml \
+    -f docker/templates/compose-litellm.yaml \
+    up
+```
+
+The bundled [`docker/configs/litellm_config.yaml`](https://github.com/cognisoc/simllm/blob/main/docker/configs/litellm_config.yaml)
+routes every model (`gpt-4`, `gpt-4o-mini`, `claude-3-sonnet`, `error-prone`,
+`high-load`, …) at `http://simllm:8080/v1` with a fake key — see
+[Gateway Integration](../integration/gateways.md).
+
+### SimLLM + Portkey Gateway
+
+```bash
+SIMLLM_CONFIG=$(pwd)/simllm.example.yaml \
+  docker compose \
+    -f docker/templates/compose-base.yaml \
+    -f docker/templates/compose-portkey.yaml \
+    up
+```
+
+### With an Observability Stack
+
+You can extend the base with Prometheus/Grafana. SimLLM exposes Prometheus
+metrics at `/metrics` on the API port:
 
 ```yaml
-# docker-compose.yaml
+# compose-observability.yaml (layer on top of compose-base.yaml)
 services:
-  simllm:
-    image: simllm/simllm:latest
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./config.yaml:/config.yaml
-    command: ["--config", "/config.yaml"]
-    depends_on:
-      - otel-collector
-    environment:
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-
-  otel-collector:
-    image: otel/opentelemetry-collector:latest
-    ports:
-      - "4318:4318"
-    volumes:
-      - ./otel-config.yaml:/etc/otel/config.yaml
-    command: ["--config", "/etc/otel/config.yaml"]
-
   prometheus:
     image: prom/prometheus:latest
     ports:
-      - "9090:9090"
+      - "9091:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    networks:
+      - bench-net
 
   grafana:
     image: grafana/grafana:latest
@@ -137,62 +162,36 @@ services:
       - "3000:3000"
     depends_on:
       - prometheus
-    volumes:
-      - grafana-data:/var/lib/grafana
-
-volumes:
-  grafana-data:
+    networks:
+      - bench-net
 ```
 
-### With Gateway
+A matching scrape config:
 
 ```yaml
-# docker-compose.yaml
-services:
-  simllm:
-    image: simllm/simllm:latest
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./simllm-config.yaml:/config.yaml
-    command: ["--config", "/config.yaml"]
-
-  litellm:
-    image: ghcr.io/berriai/litellm:main-latest
-    ports:
-      - "4000:4000"
-    volumes:
-      - ./litellm-config.yaml:/app/config.yaml
-    command: ["--config", "/app/config.yaml"]
-    depends_on:
-      simllm:
-        condition: service_healthy
+# prometheus.yml
+scrape_configs:
+  - job_name: 'simllm'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['simllm:8080']
 ```
 
 ## Health Checks
 
-### Docker Health Check
-
-```dockerfile
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD curl -f http://localhost:8080/health || exit 1
-```
-
-### Compose Health Check
+The image defines a `HEALTHCHECK` against `/health`. The compose templates set
+their own interval/retry policy:
 
 ```yaml
-services:
-  simllm:
-    image: simllm/simllm:latest
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
+healthcheck:
+  test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+  interval: 5s
+  timeout: 3s
+  retries: 10
+  start_period: 10s
 ```
 
-### Check Health Status
+Check status:
 
 ```bash
 docker inspect --format='{{.State.Health.Status}}' simllm
@@ -200,48 +199,41 @@ docker inspect --format='{{.State.Health.Status}}' simllm
 
 ## Networking
 
-### Bridge Network (Default)
+### Bridge Network
+
+The templates attach services to a shared `bench-net` bridge network so the
+gateway can reach SimLLM by service name (`http://simllm:8080`).
 
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: simllm:latest
     networks:
-      - app-network
+      - bench-net
 
 networks:
-  app-network:
+  bench-net:
     driver: bridge
-```
-
-### Host Network
-
-```bash
-docker run --network host simllm/simllm:latest
 ```
 
 ### Service Discovery
 
+Point any OpenAI-compatible client or gateway at the SimLLM service name:
+
 ```yaml
 services:
-  simllm:
-    image: simllm/simllm:latest
-    # Other services can access as http://simllm:8080
-
   app:
     image: your-app:latest
     environment:
-      - OPENAI_API_BASE=http://simllm:8080/v1
+      - OPENAI_BASE_URL=http://simllm:8080/v1
 ```
 
 ## Resource Limits
 
-### Memory and CPU
-
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: simllm:latest
     deploy:
       resources:
         limits:
@@ -252,167 +244,68 @@ services:
           memory: 128M
 ```
 
-### Docker Run
-
-```bash
-docker run -d \
-  --memory=512m \
-  --cpus=2 \
-  simllm/simllm:latest
-```
-
 ## Logging
-
-### View Logs
 
 ```bash
 docker logs simllm
-docker logs -f simllm  # Follow
+docker logs -f simllm          # Follow
 docker logs --tail 100 simllm  # Last 100 lines
 ```
-
-### Log Driver
 
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: simllm:latest
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
-```
-
-### Log Level
-
-```yaml
-services:
-  simllm:
-    image: simllm/simllm:latest
     environment:
       - RUST_LOG=simllm=debug
 ```
 
-## Building Custom Image
+## Production-Style Hardening
 
-### Dockerfile
-
-```dockerfile
-FROM simllm/simllm:latest
-
-# Add custom config
-COPY config.yaml /config.yaml
-
-# Set default command
-CMD ["--config", "/config.yaml"]
-```
-
-### Build from Source
-
-```dockerfile
-FROM rust:1.75-slim AS builder
-
-WORKDIR /app
-COPY . .
-
-RUN cargo build --release
-
-FROM debian:bookworm-slim
-
-RUN apt-get update && apt-get install -y ca-certificates curl && rm -rf /var/lib/apt/lists/*
-
-COPY --from=builder /app/target/release/simllm /usr/local/bin/
-
-RUN useradd -r -s /bin/false simllm
-USER simllm
-
-EXPOSE 8080
-
-ENTRYPOINT ["simllm"]
-CMD ["--help"]
-```
-
-### Multi-Architecture Build
-
-```bash
-docker buildx build \
-  --platform linux/amd64,linux/arm64 \
-  -t simllm/simllm:latest \
-  --push .
-```
-
-## Production Considerations
-
-### Security
+Because SimLLM holds no secrets and never calls out, it locks down cleanly:
 
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: simllm:latest
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-```
-
-### Restart Policy
-
-```yaml
-services:
-  simllm:
-    image: simllm/simllm:latest
     restart: unless-stopped
 ```
-
-### Graceful Shutdown
-
-```bash
-# Send SIGTERM for graceful shutdown
-docker stop --time=30 simllm
-```
-
-SimLLM handles SIGTERM gracefully, completing in-flight requests.
 
 ## Troubleshooting
 
 ### Container Won't Start
 
 ```bash
-# Check logs
 docker logs simllm
-
-# Run interactively
-docker run -it simllm/simllm:latest --help
-```
-
-### Network Issues
-
-```bash
-# Check container IP
-docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' simllm
-
-# Test from another container
-docker run --rm curlimages/curl curl http://simllm:8080/health
-```
-
-### Port Conflicts
-
-```bash
-# Check if port is in use
-lsof -i :8080
-
-# Use different port
-docker run -p 8081:8080 simllm/simllm:latest
+docker run -it simllm:latest --help
 ```
 
 ### Config Not Loading
 
 ```bash
-# Verify mount
-docker exec simllm cat /config.yaml
+docker exec simllm cat /etc/simllm/config.yaml
+```
 
-# Check permissions
-docker exec simllm ls -la /config.yaml
+### Port Conflicts
+
+```bash
+lsof -i :8080
+docker run -p 8081:8080 simllm:latest
+```
+
+### Network Issues
+
+```bash
+docker run --rm --network simllm-bench-network curlimages/curl \
+  curl http://simllm:8080/health
 ```

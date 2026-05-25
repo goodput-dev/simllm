@@ -12,8 +12,10 @@ SimLLM uses subcommands for different operations:
 
 | Command | Description |
 |---------|-------------|
-| `serve` | Start the SimLLM server (default) |
+| `serve` | Start the SimLLM server (default when no subcommand is given) |
 | `bench` | Run load testing benchmark |
+| `fit` | Fit a profile from trace data |
+| `proxy` | Run a capture proxy to learn from production traffic |
 
 ## simllm serve
 
@@ -189,26 +191,105 @@ The benchmark displays real-time metrics:
 
 ---
 
-## Environment Variables
+## simllm fit
 
-| Variable | CLI Option | Description |
-|----------|------------|-------------|
-| `SIMLLM_CONFIG` | `--config` | Config file path |
-| `SIMLLM_LISTEN` | `--listen` | Listen address |
-| `SIMLLM_STORAGE` | `--storage` | Storage path |
-| `RUST_LOG` | | Log level (error, warn, info, debug, trace) |
-
-CLI options take precedence over environment variables.
+Fit a provider profile from captured trace data (JSON or CSV) and write it as YAML.
 
 ```bash
-# Using environment variables
-export SIMLLM_CONFIG=/etc/simllm/config.yaml
-export RUST_LOG=info
-simllm serve
+simllm fit [OPTIONS]
+```
 
-# CLI overrides environment
-export SIMLLM_CONFIG=default.yaml
-simllm serve --config override.yaml  # Uses override.yaml
+### Options
+
+| Option | Short | Description | Default |
+|--------|-------|-------------|---------|
+| `--input` | `-i` | Input trace file (JSON or CSV) | _(required)_ |
+| `--output` | `-o` | Output profile file (YAML) | _(required)_ |
+| `--model` | | Filter traces by model name | all models |
+| `--name` | | Name for the fitted profile | `fitted_profile` |
+| `--min-samples` | | Minimum samples required for fitting | `30` |
+| `--help` | `-h` | Print help | |
+
+### Examples
+
+```bash
+# Fit a profile from a trace dump
+simllm fit -i traces.json -o fitted.yaml
+
+# Fit only one model, with a custom profile name
+simllm fit -i traces.json -o gpt4.yaml --model gpt-4 --name gpt4_fitted
+
+# Require more samples before fitting
+simllm fit -i traces.csv -o fitted.yaml --min-samples 100
+```
+
+---
+
+## simllm proxy
+
+Run a capture proxy in front of a real upstream LLM API to record traces for later fitting.
+Captures both OpenAI (`/v1/chat/completions`) and Anthropic (`/v1/messages`) traffic.
+
+```bash
+simllm proxy [OPTIONS]
+```
+
+### Options
+
+| Option | Short | Description | Default |
+|--------|-------|-------------|---------|
+| `--upstream` | | Upstream LLM API URL | _(required)_ |
+| `--listen` | | Address to listen on | `0.0.0.0:8080` |
+| `--output` | `-o` | Output file for captured traces (JSON) | memory only |
+| `--api-key` | | API key passed to upstream (env: `LLM_API_KEY`) | |
+| `--help` | `-h` | Print help | |
+
+When `--output` is omitted, traces are kept in memory and retrievable via `GET /proxy/traces`.
+
+### Proxy Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/v1/chat/completions` | Proxied OpenAI chat |
+| `POST` | `/v1/messages` | Proxied Anthropic messages |
+| `GET` | `/proxy/traces` | Retrieve captured traces |
+| `POST` | `/proxy/flush` | Flush traces to the output file |
+
+### Examples
+
+```bash
+# Capture to a file
+export LLM_API_KEY=sk-...
+simllm proxy --upstream https://api.openai.com --output traces.json
+
+# Capture in memory and pull traces via the API
+simllm proxy --upstream https://api.openai.com --listen 0.0.0.0:8080
+curl http://localhost:8080/proxy/traces
+```
+
+---
+
+## Environment Variables
+
+SimLLM does not define any `SIMLLM_*` environment variables. The variables that affect the
+CLI are:
+
+| Variable | Applies to | Description |
+|----------|------------|-------------|
+| `RUST_LOG` | all subcommands | Tracing filter (e.g. `info`, `simllm_server=debug`) |
+| `RUST_BACKTRACE` | all subcommands | Backtrace verbosity on panic/error |
+| `TOKIO_WORKER_THREADS` | all subcommands | Tokio worker-thread count |
+| `LLM_API_KEY` | `proxy` | Fallback for `--api-key` |
+
+Server settings are overridden with CLI flags (`--config`, `--listen`, `--storage`), not
+environment variables. See [Environment Variables](environment-vars.md) for details.
+
+```bash
+# Log level via RUST_LOG
+RUST_LOG=debug simllm serve --config config.yaml
+
+# Override config/listen/storage with flags
+simllm serve --config override.yaml --listen 0.0.0.0:9000
 ```
 
 ---
@@ -257,6 +338,8 @@ Usage: simllm [COMMAND]
 Commands:
   serve  Start the SimLLM server
   bench  Run load testing benchmark
+  fit    Fit a profile from trace data
+  proxy  Run capture proxy to learn from production traffic
   help   Print this message or the help of the given subcommand(s)
 
 Options:
