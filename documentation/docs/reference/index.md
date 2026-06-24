@@ -14,21 +14,27 @@ Complete reference documentation for SimLLM.
 ## CLI Quick Reference
 
 ```bash
-# Basic usage
-simllm --config simllm.yaml
+# Serve (default subcommand; "serve" may be omitted)
+simllm serve --config simllm.yaml
 
-# Override listen address
-simllm --config simllm.yaml --listen 0.0.0.0:9000
+# Override listen address / storage path
+simllm serve --config simllm.yaml --listen 0.0.0.0:9000 --storage /var/lib/simllm
 
-# Override storage path
-simllm --config simllm.yaml --storage /var/lib/simllm
+# Load-test a gateway
+simllm bench --gateway litellm --duration 60s --concurrency 10
 
-# Show help
+# Fit a profile from captured traces
+simllm fit -i traces.json -o fitted.yaml
+
+# Capture traffic from a real upstream
+simllm proxy --upstream https://api.openai.com --output traces.json
+
+# Help / version
 simllm --help
-
-# Show version
 simllm --version
 ```
+
+See the [CLI reference](cli.md) for the full `serve`, `bench`, `fit`, and `proxy` options.
 
 ## Config Quick Reference
 
@@ -61,7 +67,8 @@ profiles:
 
 bots:
   - name: string             # Bot identifier
-    weight: f64              # Selection weight
+    weight: f64              # Selection weight (all weights must sum to 1.0)
+    prompt_set: string       # Required prompt-set identifier
 
 observability:
   otel:
@@ -69,8 +76,9 @@ observability:
     endpoint: string
   prometheus:
     enabled: bool
+    listen: string           # Exporter listen address
 
-storage:
+storage:                     # Top-level section (not under server)
   path: string               # Data directory
 ```
 

@@ -1,383 +1,156 @@
 # Determinism
 
-How SimLLM ensures reproducible behavior for reliable testing.
+How SimLLM produces reproducible behavior for reliable testing.
 
-## Overview
+## Why determinism matters
 
-Deterministic behavior means the same inputs always produce the same outputs. This is essential for:
+Deterministic behavior means the same inputs always produce the same outputs:
 
-- **Reproducible tests**: Failed tests can be reliably reproduced
-- **Debugging**: Isolate issues without random variation
-- **Comparison**: Compare different gateway configurations fairly
-- **CI/CD**: Consistent results across test runs
+- **Reproducible tests** — a failing run can be replayed exactly.
+- **Debugging** — isolate issues without random variation.
+- **Fair comparison** — evaluate two gateway configs against identical synthetic behavior.
+- **CI/CD** — consistent results across runs and machines.
 
-## Seeding Strategy
+SimLLM generates everything locally from a seeded RNG, so determinism is a first-class property, not an afterthought.
 
-SimLLM uses a hierarchical seeding approach:
+## The RNG
+
+SimLLM uses **`rand_chacha::ChaCha8Rng`**. Each request gets its **own** RNG, seeded once:
+
+```rust
+ChaCha8Rng::seed_from_u64(seed)
+```
+
+Every random draw for that request — output length, error checks, refusal, TTFT, per-token ITL, abort, degrade mode, content — comes from this single stream, in a fixed order. That ordering is part of the reproducibility contract: change the order of checks and you change the outcome, so it is stable across releases for a given seed.
+
+## Where the seed comes from
 
 ```
-Global Seed (from config or CLI)
-       │
-       ├──▶ Server Seed
-       │         │
-       │         ├──▶ Request 1 Seed = hash(server_seed, request_id)
-       │         │         │
-       │         │         ├──▶ Profile selection RNG
-       │         │         ├──▶ Bot selection RNG
-       │         │         ├──▶ Latency sampling RNG
-       │         │         ├──▶ Token generation RNG
-       │         │         └──▶ Error injection RNG
-       │         │
-       │         ├──▶ Request 2 Seed = hash(server_seed, request_id)
-       │         │         └──▶ ...
-       │         │
-       │         └──▶ Request N Seed = ...
-       │
-       └──▶ All randomness derived from seed
+server.seed (config)  ──or──  random nanosecond time if unset
+        │
+        ▼
+   SeedDispenser(base_seed)
+        │   next_seed() = base_seed + counter * 0x9E3779B97F4A7C15
+        │                 (counter increments per request, in arrival order)
+        ▼
+   per-request seed ──▶ ChaCha8Rng
 ```
+
+Two ways a request's seed is chosen (see the chat handler):
+
+1. **Explicit per-request seed** — if the request body includes a `seed`, that exact value is used:
+   ```json
+   { "model": "openai_like_v1", "messages": [...], "seed": 123 }
+   ```
+   This is the most robust way to pin a single request, because it does not depend on arrival order.
+
+2. **Ordered dispenser** — otherwise the next seed from the `SeedDispenser` is used. With a fixed `server.seed`, the *Nth request to arrive* always gets the same seed.
+
+!!! important "Determinism is by request order, not request ID"
+    SimLLM does **not** key reproducibility off a request ID or hash. The server assigns each request a fresh UUID for logging, but the RNG seed comes from either the explicit `seed` field or the arrival-order counter. For order-independent reproducibility of a specific call, send an explicit `seed`.
 
 ## Configuration
 
-### Setting the Seed
-
 ```yaml
-# In config file
 server:
-  seed: 42
-
-# Or via CLI
-simllm --config config.yaml --seed 42
+  listen: 0.0.0.0:8080
+  seed: 42        # fix for reproducible runs; omit for a random per-startup seed
 ```
 
-### Default Behavior
+If `seed` is omitted, SimLLM derives `base_seed` from the current time at startup, so runs differ. Pin it for CI.
 
-Without an explicit seed, SimLLM generates a random seed at startup and logs it:
+## What is and isn't deterministic
 
-```
-INFO  simllm::server > Starting with seed: 847293651
-```
-
-You can use this seed to reproduce a specific run.
-
-## Request-Level Determinism
-
-Each request gets its own deterministic RNG:
-
-```rust
-// Conceptual implementation
-fn create_request_rng(server_seed: u64, request_id: &str) -> ChaCha8Rng {
-    let mut hasher = DefaultHasher::new();
-    server_seed.hash(&mut hasher);
-    request_id.hash(&mut hasher);
-    ChaCha8Rng::seed_from_u64(hasher.finish())
-}
-```
-
-This means:
-
-- Request order doesn't affect outcomes
-- Parallel requests don't interfere
-- Same request ID + same seed = same behavior
-
-## What Is Deterministic
-
-### Always Deterministic (with same seed)
+### Deterministic (fixed `server.seed` + fixed request order, or explicit per-request `seed`)
 
 | Component | Behavior |
 |-----------|----------|
-| Profile selection | Same model → same profile |
-| Bot selection | Same weighted random choice |
+| Output token count | Same sampled length |
 | Token content | Same synthetic tokens |
-| Token count | Same output length |
-| TTFT value | Same sampled delay |
-| ITL values | Same inter-token timings |
-| Error injection | Same error/success decisions |
-| Quality degradation | Same degradation modes |
+| TTFT / ITL **values** | Same sampled millisecond values |
+| Error decisions | Same 429 / 500 / timeout outcomes |
+| Refusal | Same refuse / proceed decision |
+| Mid-stream abort | Same abort decision and cutoff point |
+| Degrade mode | Same selected mode |
 
-### Not Deterministic
+### Not deterministic
 
 | Component | Reason |
 |-----------|--------|
 | Wall-clock timestamps | System time varies |
-| Actual response time | System load varies |
-| Request order | Network timing varies |
-| RPS calculation | Depends on actual timing |
+| Actual elapsed latency | Sampled delays are *intended* values; real `sleep` wakeups jitter with OS scheduling |
+| Current RPS | Depends on real arrival timing |
+| Load drift contribution | Depends on RPS, which depends on timing |
 
-## Load Drift and Determinism
+So the *sampled* TTFT/ITL are reproducible, but the wall-clock time you observe is not identical to the millisecond.
 
-Load-aware behavior drift introduces a challenge: RPS depends on actual timing, which isn't deterministic.
+## Determinism and load drift
 
-### Solution 1: Disable Load Drift for Testing
+Load drift adds a contribution that depends on current RPS — which is timing-dependent and therefore not deterministic. To keep a test fully reproducible:
+
+- **Omit `drift`** from the profile's `ttft_ms` / `itl_ms` and from the `429` error, so behavior depends only on the seed.
+- Or drive a **steady, controlled RPS** and accept that the drift contribution will be approximately, not exactly, repeatable.
 
 ```yaml
+# Fully reproducible profile (no drift)
 profiles:
-  - name: gpt-4o
+  - name: deterministic
+    protocol: openai
     latency:
-      ttft:
-        # Only base, no under_load
-        type: lognormal
-        p50_ms: 200
-        p95_ms: 500
+      ttft_ms: { dist: lognormal, p50: 200, p95: 500 }   # no `drift:` block
+      itl_ms:  { dist: normal_pos, mean: 25, jitter_pct: 30 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 120, dispersion: 0.4 }
 ```
 
-### Solution 2: Fixed RPS Override
+## Reproducing a run
 
-```yaml
-server:
-  seed: 42
-  fixed_rps: 50  # Override RPS calculation
+```bash
+# Start with a fixed seed
+./target/release/simllm serve --config test.yaml   # server.seed: 42
+
+# Send the same request twice with an explicit per-request seed
+curl -s http://localhost:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"deterministic","messages":[{"role":"user","content":"Hi"}],"seed":7}' \
+  | jq -r '.choices[0].message.content'
 ```
 
-### Solution 3: Accept Load Drift Variation
+The content for a given `(server.seed, request seed)` pair is identical across restarts.
 
-For realistic testing, accept that load-dependent behavior will vary:
+## CI/CD patterns
 
-```yaml
-# Test at controlled RPS
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        base:
-          type: lognormal
-          p50_ms: 200
-          p95_ms: 500
-        under_load:
-          rps_threshold: 100
-          type: lognormal
-          p50_ms: 800
-          p95_ms: 2000
-
-# Use consistent load generation
-# k6 with --vus 50 --duration 60s
-```
-
-## Distributed Determinism
-
-When running multiple SimLLM instances:
-
-### Same Seed, Same Behavior
-
-```yaml
-# Instance 1
-server:
-  seed: 42
-  listen: 0.0.0.0:8080
-
-# Instance 2
-server:
-  seed: 42
-  listen: 0.0.0.0:8081
-```
-
-Same request to either instance produces same behavior.
-
-### Request Routing Considerations
-
-Load balancers introduce non-determinism in which instance receives a request. For full determinism:
-
-1. **Consistent hashing**: Route same request IDs to same instance
-2. **Single instance**: Use one SimLLM for reproducible tests
-3. **Seed per instance**: Different seeds for capacity testing
-
-## Using Seeds in CI/CD
-
-### Fixed Seed for Regression Tests
+### Fixed seed for regression tests
 
 ```yaml
 # .github/workflows/test.yml
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Run SimLLM
-        run: |
-          simllm --config test.yaml --seed 42 &
-          sleep 2
-
-      - name: Run tests
-        run: pytest tests/
+steps:
+  - name: Run SimLLM
+    run: |
+      ./simllm serve --config test.yaml &   # config pins server.seed: 42
+      sleep 2
+  - name: Run tests
+    run: pytest tests/         # tests send explicit per-request `seed` values
 ```
 
-### Random Seed with Logging
-
-```yaml
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Generate seed
-        run: echo "SEED=$RANDOM" >> $GITHUB_ENV
-
-      - name: Run SimLLM
-        run: |
-          echo "Using seed: $SEED"
-          simllm --config test.yaml --seed $SEED &
-          sleep 2
-
-      - name: Run tests
-        run: pytest tests/
-
-      - name: Save seed on failure
-        if: failure()
-        run: echo "Failed with seed: $SEED"
-```
-
-### Reproducing Failures
-
-```bash
-# From CI logs: "Failed with seed: 847293"
-simllm --config test.yaml --seed 847293
-# Run the failing test again
-pytest tests/test_that_failed.py
-```
-
-## Request ID Strategies
-
-Request IDs affect per-request determinism:
-
-### Client-Provided IDs
-
-```bash
-curl -X POST http://localhost:8080/v1/chat/completions \
-  -H "X-Request-ID: my-stable-id" \
-  -d '{"model": "gpt-4o", "messages": [...]}'
-```
-
-### Generated IDs
-
-SimLLM generates UUIDs if no ID provided. For determinism, always provide consistent request IDs.
-
-### Seed-Based IDs
-
-Derive request IDs from test case names:
+### Per-request seeds in tests
 
 ```python
 def test_chat_completion():
-    request_id = hashlib.sha256(b"test_chat_completion").hexdigest()[:16]
-    response = client.chat(
-        model="gpt-4o",
-        messages=[...],
-        extra_headers={"X-Request-ID": request_id}
+    resp = client.chat.completions.create(
+        model="deterministic",
+        messages=[{"role": "user", "content": "Hello"}],
+        extra_body={"seed": 7},   # pin this call regardless of arrival order
     )
+    assert resp.choices[0].message.content  # stable across runs
 ```
 
-## Verification
+## Multiple instances
 
-### Check Determinism
-
-Run the same request twice with same seed:
-
-```bash
-# Start with seed
-simllm --config test.yaml --seed 42 &
-
-# First request
-curl -s http://localhost:8080/v1/chat/completions \
-  -H "X-Request-ID: test-1" \
-  -d '{"model": "gpt-4o", "messages": [{"role": "user", "content": "Hi"}]}' \
-  | jq '.choices[0].message.content' > response1.txt
-
-# Restart with same seed
-pkill simllm
-simllm --config test.yaml --seed 42 &
-
-# Same request
-curl -s http://localhost:8080/v1/chat/completions \
-  -H "X-Request-ID: test-1" \
-  -d '{"model": "gpt-4o", "messages": [{"role": "user", "content": "Hi"}]}' \
-  | jq '.choices[0].message.content' > response2.txt
-
-# Compare
-diff response1.txt response2.txt
-# Should be identical
-```
-
-### Determinism Test Suite
-
-```python
-import hashlib
-
-def test_determinism():
-    """Verify same seed produces same results."""
-    seed = 42
-    request_id = "determinism-test"
-
-    results = []
-    for _ in range(3):
-        # Restart server with same seed
-        restart_simllm(seed=seed)
-
-        response = call_chat_completion(
-            model="gpt-4o",
-            messages=[{"role": "user", "content": "Hello"}],
-            request_id=request_id
-        )
-        results.append(response["choices"][0]["message"]["content"])
-
-    # All results should be identical
-    assert results[0] == results[1] == results[2]
-```
-
-## Best Practices
-
-### 1. Always Log Seeds
-
-```yaml
-# Start script
-echo "Starting SimLLM with seed: $SEED"
-simllm --seed $SEED --config config.yaml
-```
-
-### 2. Use Stable Request IDs
-
-```python
-# Good: Derived from test name
-request_id = f"test_{test_name}"
-
-# Bad: Random UUID
-request_id = str(uuid.uuid4())
-```
-
-### 3. Document Known Seeds
-
-```yaml
-# test-seeds.yaml
-regression_test: 42
-load_test: 12345
-error_scenario: 98765
-```
-
-### 4. Separate Deterministic and Realistic Tests
-
-```yaml
-# deterministic-test.yaml
-server:
-  seed: 42
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        type: constant  # No randomness
-        value_ms: 200
-
-# realistic-test.yaml
-server:
-  # Random seed (not specified)
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        type: lognormal
-        p50_ms: 200
-        p95_ms: 500
-```
+Two SimLLM instances with the same `server.seed` produce the same *sequence* of per-request seeds, but a load balancer decides which instance sees which request, so the arrival-order mapping diverges. For order-independent reproducibility across instances, send explicit per-request `seed`s; for a single reproducible source of truth, run one instance.
 
 ## Limitations
 
-1. **Timing not guaranteed**: Actual wall-clock delays vary
-2. **Load drift depends on RPS**: Which depends on timing
-3. **External factors**: System load, network latency
-4. **Multi-instance**: Request routing adds non-determinism
-
-For maximum determinism, use single-instance SimLLM with fixed seed and consistent request IDs.
+1. **Wall-clock timing isn't pinned** — only the sampled values are.
+2. **Drift depends on RPS** — which depends on real timing.
+3. **Ordered seeds are order-sensitive** — use explicit per-request `seed`s when order can vary.

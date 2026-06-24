@@ -37,7 +37,7 @@ cargo --version
 ## Clone Repository
 
 ```bash
-git clone https://github.com/example/simllm.git
+git clone https://github.com/cognisoc/simllm.git
 cd simllm
 ```
 
@@ -57,28 +57,22 @@ Binary: `target/debug/simllm`
 cargo build --release
 ```
 
-Binary: `target/release/simllm`
+Binaries: `target/release/simllm` and `target/release/simllm-traffic`.
+
+### Build a Single Binary
+
+```bash
+cargo build --release --bin simllm
+cargo build --release --bin simllm-traffic
+```
 
 ### Build All Targets
 
 ```bash
-cargo build --all-targets
+cargo build --all-targets --workspace
 ```
 
 ## Build Options
-
-### Features
-
-```bash
-# Build with all features
-cargo build --all-features
-
-# Build with specific features
-cargo build --features "otel prometheus"
-
-# Build without default features
-cargo build --no-default-features
-```
 
 ### Target Platforms
 
@@ -189,8 +183,11 @@ mkdocs build
 
 ### Using Dockerfile
 
+The image is built from `docker/Dockerfile` (multi-stage: `rust:1.75-slim`
+builder → `debian:bookworm-slim` runtime, non-root `simllm` user):
+
 ```bash
-docker build -t simllm:local .
+docker build -t simllm:local -f docker/Dockerfile .
 ```
 
 ### Multi-Stage Build
@@ -226,7 +223,8 @@ docker buildx create --use
 # Build for multiple platforms
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
-  -t simllm/simllm:latest \
+  -f docker/Dockerfile \
+  -t simllm:latest \
   --push .
 ```
 
@@ -256,14 +254,15 @@ ldd target/x86_64-unknown-linux-musl/release/simllm
 
 ### Release Profile
 
-Default release profile in `Cargo.toml`:
+A release build (`cargo build --release`) applies Cargo's optimized profile. If
+you want to tune size/speed further for your own builds, you can add a
+`[profile.release]` section to the workspace `Cargo.toml`, for example:
 
 ```toml
 [profile.release]
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
 strip = true
 ```
 
@@ -326,8 +325,8 @@ cargo watch -x build
 # Run tests on changes
 cargo watch -x test
 
-# Run with config on changes
-cargo watch -x 'run -- --config config.yaml'
+# Run the server with config on changes
+cargo watch -x 'run -- serve --config simllm.example.yaml'
 ```
 
 ## Benchmarking
@@ -396,33 +395,51 @@ cargo build --release
 
 ## Continuous Integration
 
-### GitHub Actions
+SimLLM's CI (`.github/workflows/ci.yml`) runs three jobs: **lint** (fmt +
+clippy), **test** (`cargo test --all-features --workspace`), and **security**
+(`cargo-deny check` — RUSTSEC advisories, license allow-list, banned crates, and
+source provenance, configured in `deny.toml`). CodeQL (`codeql.yml`) and OpenSSF
+Scorecard (`scorecard.yml`) run separately, and releases are signed/attested via
+`release.yml`.
+
+### GitHub Actions (matches the repo)
 
 ```yaml
-name: Build
+name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 
 jobs:
-  build:
+  lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
 
-      - name: Install Rust
-        uses: dtolnay/rust-action@stable
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --all-features --workspace
 
-      - name: Build
-        run: cargo build --release
-
-      - name: Test
-        run: cargo test
-
-      - name: Clippy
-        run: cargo clippy -- -D warnings
-
-      - name: Format
-        run: cargo fmt -- --check
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
 ```
 
 ### Build Artifacts

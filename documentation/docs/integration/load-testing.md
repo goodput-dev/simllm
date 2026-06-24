@@ -11,6 +11,119 @@ SimLLM is ideal for load testing LLM applications because it:
 - **Supports high concurrency**: Handle thousands of requests
 - **Provides load-aware drift**: Behavior degrades realistically under load
 
+SimLLM ships its own load generator, `simllm-traffic`, which models realistic
+user behavior (personas, think time, multi-turn sessions). Use it as the primary
+tool for gateway load testing; generic HTTP tools (k6, Locust, Artillery, wrk)
+are also covered below for raw throughput tests.
+
+## simllm-traffic (Native Generator)
+
+`simllm-traffic` is a separate binary in the workspace
+(`crates/simllm-traffic`). It drives traffic through a gateway and renders a live
+TUI dashboard with per-model stats and gateway health.
+
+```bash
+cargo build --release      # produces target/release/simllm-traffic
+```
+
+### CLI Usage
+
+```bash
+# Run a config against a running gateway
+simllm-traffic --config traffic.yaml --gateway-url http://localhost:4000
+
+# Run a built-in scenario for a set duration
+simllm-traffic --config traffic.yaml --scenario load-spike --duration 10m
+
+# Live TUI dashboard
+simllm-traffic --config traffic.yaml --tui
+
+# Reproducible run + JSON export
+simllm-traffic --config traffic.yaml --seed 42 --export-json results.json
+```
+
+### Options
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `-c, --config` | Configuration file | `traffic.yaml` |
+| `--gateway-url` | Gateway URL (overrides config) | from config |
+| `--scenario` | Scenario name (built-in or from config) | from config |
+| `--duration` | Scenario duration (e.g. `5m`, `1h`) | from config |
+| `--tui` | Enable the TUI dashboard | off |
+| `--no-autostart` | Connect to existing services (don't auto-start) | off |
+| `--setup` | Set up the Python venv and install LiteLLM | off |
+| `--export-json` | Export results to a JSON file | — |
+| `--seed` | Random seed for reproducibility | from config |
+| `--prometheus-port` | Metrics port | `9091` |
+| `--gateway-pid` | PID of an external gateway to monitor | — |
+
+### Traffic Config
+
+```yaml
+# traffic.yaml
+seed: 42
+
+gateway:
+  gateway_type: litellm
+  url: "http://localhost:4000"
+
+personas:
+  - name: developer
+    weight: 0.4
+    concurrent_users: 5
+    behavior:
+      think_time:
+        type: adaptive
+        base_seconds: 3.0
+        per_token_seconds: 0.05
+        max_seconds: 30.0
+    prompt_categories: [coding, debugging]
+    session:
+      turns: { dist: negbin, mean: 4, dispersion: 0.5 }
+
+model_selection:
+  models:
+    - { name: "gpt-4", weight: 0.5 }
+    - { name: "gpt-4o-mini", weight: 0.3 }
+    - { name: "claude-3-sonnet", weight: 0.2 }
+
+scenario:
+  name: steady-state
+  duration: 5m
+  warmup: 30s
+
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9091
+```
+
+### Built-in Scenarios
+
+| Scenario | Description |
+|----------|-------------|
+| `steady-state` | Constant load for baseline measurement |
+| `ramp-up` | Gradual increase from low to full load |
+| `load-spike` | Normal → spike → recovery |
+| `fallback-test` | Inject model failures to exercise gateway fallbacks |
+| `routing-stress` | High concurrency to stress gateway routing |
+
+The generator also exposes its own metrics (port 9091) — `simllm_traffic_*`,
+plus gateway resource gauges such as `simllm_gateway_memory_bytes` and
+`simllm_gateway_cpu_percent` — for correlating client-side load with gateway
+health.
+
+### Full Demo Stack
+
+The fastest way to see it end-to-end is the demo scripts, which build the
+binaries, set up LiteLLM, and run SimLLM + gateway + traffic together:
+
+```bash
+./scripts/setup-demo.sh
+./scripts/run-demo.sh --tui --scenario load-spike --duration 10m
+```
+
 ## k6
 
 [k6](https://k6.io) is a popular load testing tool with excellent JavaScript scripting.
@@ -307,52 +420,52 @@ wrk -t12 -c400 -d60s -s chat.lua http://localhost:8080/v1/chat/completions
 
 ## SimLLM Configuration for Load Testing
 
+Load-aware behavior is expressed with a `drift` block on a distribution (or on
+an error probability), keyed on a `signal` (`rps` or `queue_depth`) and a list of
+interpolation `points`. `add_ms` increases latency; `prob_add` increases an
+error probability.
+
 ### High Throughput Config
 
 ```yaml
 # load-test-config.yaml
 server:
   listen: 0.0.0.0:8080
-  # No seed for realistic variance
+  # Omit seed for realistic variance
 
 profiles:
   - name: gpt-4o
+    protocol: openai
     latency:
-      ttft:
-        base:
-          type: lognormal
-          p50_ms: 200
-          p95_ms: 500
-        under_load:
-          rps_threshold: 100
-          type: lognormal
-          p50_ms: 500
-          p95_ms: 2000
-      itl:
-        base:
-          type: lognormal
-          p50_ms: 30
-          p95_ms: 80
-        under_load:
-          rps_threshold: 100
-          type: lognormal
-          p50_ms: 60
-          p95_ms: 150
-
+      ttft_ms:
+        dist: lognormal
+        p50: 200
+        p95: 500
+        drift:
+          signal: rps
+          points:
+            - { at: 0,   add_ms: 0 }
+            - { at: 100, add_ms: 800 }
+      itl_ms:
+        dist: normal_pos
+        mean: 30
+        jitter_pct: 35
     tokens:
-      output:
-        type: lognormal
-        p50: 100
-        p95: 300
-
+      output_len_tokens:
+        dist: negbin
+        mean: 100
+        dispersion: 0.4
     errors:
-      rate_limit:
-        base_rate: 0.01
-        under_load:
-          rps_threshold: 80
-          rate: 0.10
-      server_error:
-        rate: 0.001
+      http:
+        429:
+          base_prob: 0.01
+          drift:
+            signal: rps
+            points:
+              - { at: 0,  prob_add: 0 }
+              - { at: 80, prob_add: 0.10 }
+        500:
+          base_prob: 0.001
 ```
 
 ### Stress Test Config
@@ -361,27 +474,32 @@ profiles:
 # stress-test-config.yaml
 profiles:
   - name: stress-model
+    protocol: openai
     latency:
-      ttft:
-        base:
-          type: lognormal
-          p50_ms: 100
-          p95_ms: 200
-        under_load:
-          rps_threshold: 50
-          type: lognormal
-          p50_ms: 2000
-          p95_ms: 10000
-
+      ttft_ms:
+        dist: lognormal
+        p50: 100
+        p95: 200
+        drift:
+          signal: rps
+          points:
+            - { at: 0,  add_ms: 0 }
+            - { at: 50, add_ms: 5000 }
+      itl_ms:
+        dist: normal_pos
+        mean: 30
+        jitter_pct: 30
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 100, dispersion: 0.4 }
     errors:
-      rate_limit:
-        under_load:
-          rps_threshold: 50
-          rate: 0.50
-      timeout:
-        under_load:
-          rps_threshold: 100
-          rate: 0.20
+      http:
+        429:
+          base_prob: 0.0
+          drift:
+            signal: rps
+            points:
+              - { at: 0,  prob_add: 0 }
+              - { at: 50, prob_add: 0.50 }
 ```
 
 ## Monitoring During Load Tests

@@ -7,8 +7,8 @@ Profiles define how SimLLM simulates LLM provider behavior including latency, to
 ```yaml
 profiles:
   - name: gpt-4o                    # Model name (matches request)
-    protocol: openai                # Protocol type
-    model_family: gpt4              # Optional grouping
+    protocol: openai                # Protocol type ("openai" or "anthropic")
+    model_family: chat              # Optional free-form grouping label
 
     latency:                        # Timing configuration
       ttft_ms: ...                  # Time to first token
@@ -55,10 +55,13 @@ latency:
 
 | Field | Description |
 |-------|-------------|
-| `dist` | Distribution type (`lognormal`, `gamma`) |
-| `p50` | Median value in milliseconds |
-| `p95` | 95th percentile in milliseconds |
+| `dist` | Distribution type (`lognormal`, `gamma`, `normal_pos`, `negbin`, `beta`) |
+| `p50` | Median value in milliseconds (lognormal) |
+| `p95` | 95th percentile in milliseconds (lognormal) |
 | `drift` | Load-based adjustment (optional) |
+
+!!! note "Drift points"
+    A `drift` block has a `signal` (`rps` or `queue_depth`) and a list of `points`. Each point has `at` (the signal value) plus either `add_ms` (for latency drift) or `prob_add` (for error-probability drift). Values are linearly interpolated between points, clamped to the first/last point outside the range. Use `add_ms` for `latency.*` and `prob_add` for error `base_prob` drift.
 
 ### Inter-Token Latency (ITL)
 
@@ -72,9 +75,9 @@ latency:
 
 | Field | Description |
 |-------|-------------|
-| `dist` | Distribution type (`normal_pos`, `gamma`) |
-| `mean` | Mean value in milliseconds |
-| `jitter_pct` | Percentage variation |
+| `dist` | Distribution type (`normal_pos`, `gamma`, etc.) |
+| `mean` | Mean value in milliseconds (normal_pos) |
+| `jitter_pct` | Percentage variation, 0–100 (normal_pos) |
 
 ## Token Configuration
 
@@ -121,8 +124,8 @@ errors:
       drift:
         signal: rps
         points:
-          - { at: 0, add_prob: 0 }
-          - { at: 200, add_prob: 0.02 }
+          - { at: 0, prob_add: 0 }
+          - { at: 200, prob_add: 0.02 }
     500:
       base_prob: 0.001             # 0.1% base rate
 ```
@@ -216,8 +219,8 @@ profiles:
           drift:
             signal: rps
             points:
-              - { at: 0, add_prob: 0 }
-              - { at: 200, add_prob: 0.015 }
+              - { at: 0, prob_add: 0 }
+              - { at: 200, prob_add: 0.015 }
         500:
           base_prob: 0.001
       timeout:

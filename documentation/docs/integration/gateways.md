@@ -1,376 +1,235 @@
 # Gateway Integration
 
-Using SimLLM with LLM gateways and proxies.
+Pointing an LLM gateway at SimLLM as a synthetic provider.
 
 ## Overview
 
-SimLLM is designed to test LLM gateways - proxy layers that add features like load balancing, caching, retries, and fallbacks. By simulating realistic provider behavior, you can thoroughly test your gateway configuration.
+SimLLM exists to test LLM gateways — the proxy layer that adds routing, load
+balancing, retries, fallbacks, and budgets. Because SimLLM is OpenAI-compatible,
+you integrate it by **substituting the provider base URL** for SimLLM's address
+(`http://<host>:8080/v1`) and using any non-empty API key (SimLLM does not
+authenticate — it is a synthetic upstream that never calls out).
+
+This makes SimLLM the trustworthy testing companion to gateways like
+[**UltraLLM**](https://github.com/cognisoc/ultrallm), LiteLLM, and Portkey: it
+exercises the gateway under realistic latency, streaming, error, and cost
+behavior without spending on real providers.
+
+```
+┌────────────┐     ┌──────────────────────┐     ┌─────────────────────┐
+│  Your test │────▶│  Gateway             │────▶│  SimLLM             │
+│  / app     │     │  (UltraLLM, LiteLLM, │     │  base_url           │
+│            │     │   Portkey, …)        │     │  http://simllm:8080 │
+└────────────┘     └──────────────────────┘     └─────────────────────┘
+                          routing / retries           synthetic responses
+                          fallbacks / budgets         (latency, errors, cost)
+```
+
+The model name a client requests must map (through the gateway) to a SimLLM
+**profile name**. SimLLM selects the profile by the model in the request.
+
+## Ready-Made Compose Templates
+
+SimLLM ships layered Docker Compose templates under
+[`docker/templates/`](https://github.com/cognisoc/simllm/tree/main/docker/templates):
+
+| Template | Gateway image |
+|----------|---------------|
+| `compose-base.yaml` | — (SimLLM only) |
+| `compose-litellm.yaml` | `ghcr.io/berriai/litellm:main-latest` |
+| `compose-portkey.yaml` | `portkeyai/gateway:latest` |
+
+Each gateway overlay declares `depends_on: simllm: condition: service_healthy`,
+so the gateway starts only once SimLLM passes its `/health` check.
 
 ## LiteLLM
 
-[LiteLLM](https://github.com/BerriAI/litellm) is a popular LLM proxy that provides a unified interface to multiple providers.
-
-### Basic Setup
+[LiteLLM](https://github.com/BerriAI/litellm) is a popular OpenAI-compatible
+proxy. SimLLM bundles a working config at
+[`docker/configs/litellm_config.yaml`](https://github.com/cognisoc/simllm/blob/main/docker/configs/litellm_config.yaml)
+that routes every model to SimLLM:
 
 ```yaml
-# litellm_config.yaml
+# docker/configs/litellm_config.yaml (excerpt)
 model_list:
-  - model_name: gpt-4o
+  - model_name: gpt-4
     litellm_params:
-      model: openai/gpt-4o
+      model: openai/gpt-4
       api_base: http://simllm:8080/v1
-      api_key: anything
+      api_key: sk-simllm-fake-key
 
-  - model_name: gpt-4o-mini
+  - model_name: claude-3-sonnet
     litellm_params:
-      model: openai/gpt-4o-mini
+      model: openai/claude-3-sonnet
       api_base: http://simllm:8080/v1
-      api_key: anything
+      api_key: sk-simllm-fake-key
+
+litellm_settings:
+  telemetry: false
+  request_timeout: 120
+  stream: true
+
+general_settings:
+  master_key: sk-simllm-bench-1234
 ```
 
-### Docker Compose
+Bring up SimLLM + LiteLLM:
 
-```yaml
-services:
-  simllm:
-    image: simllm/simllm:latest
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./simllm-config.yaml:/config.yaml
-    command: ["--config", "/config.yaml"]
+```bash
+SIMLLM_CONFIG=$(pwd)/simllm.example.yaml \
+LITELLM_CONFIG=$(pwd)/docker/configs/litellm_config.yaml \
+  docker compose \
+    -f docker/templates/compose-base.yaml \
+    -f docker/templates/compose-litellm.yaml \
+    up
+```
 
-  litellm:
-    image: ghcr.io/berriai/litellm:main-latest
-    ports:
-      - "4000:4000"
-    volumes:
-      - ./litellm_config.yaml:/app/config.yaml
-    command: ["--config", "/app/config.yaml"]
-    depends_on:
-      - simllm
+Send a request through the gateway (port 4000):
+
+```bash
+curl http://localhost:4000/v1/chat/completions \
+  -H "Authorization: Bearer sk-simllm-bench-1234" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-4","messages":[{"role":"user","content":"Hi"}]}'
 ```
 
 ### Testing LiteLLM Features
 
-#### Fallback Testing
+Drive gateway behavior by shaping the SimLLM profile. The example config defines
+high-error and high-latency profiles for exactly this. The relevant config
+schema:
 
 ```yaml
-# simllm-config.yaml
+# simllm.yaml profile knobs that exercise a gateway
 profiles:
-  - name: primary-model
-    errors:
-      rate_limit:
-        rate: 0.50    # 50% rate limited
-
-  - name: fallback-model
-    errors: {}        # Always succeeds
-
-# litellm_config.yaml
-model_list:
-  - model_name: gpt-4o
-    litellm_params:
-      model: openai/primary-model
-      api_base: http://simllm:8080/v1
-      api_key: anything
-
-router_settings:
-  routing_strategy: simple-shuffle
-  num_retries: 2
-  fallbacks:
-    - model_name: gpt-4o
-      fallback:
-        - model_name: gpt-4o-fallback
-          litellm_params:
-            model: openai/fallback-model
-            api_base: http://simllm:8080/v1
-```
-
-#### Retry Testing
-
-```yaml
-# simllm-config.yaml
-profiles:
-  - name: flaky-model
-    errors:
-      server_error:
-        rate: 0.30    # 30% 500 errors
-
-# litellm_config.yaml
-router_settings:
-  num_retries: 3
-  retry_after: 1
-```
-
-#### Timeout Testing
-
-```yaml
-# simllm-config.yaml
-profiles:
-  - name: slow-model
+  - name: gpt-4
+    protocol: openai
     latency:
-      ttft:
-        type: lognormal
-        p50_ms: 5000
-        p95_ms: 15000
+      ttft_ms:
+        dist: lognormal
+        p50: 800
+        p95: 2500
+        drift:                 # latency rises with load
+          signal: rps
+          points:
+            - { at: 0,   add_ms: 0 }
+            - { at: 100, add_ms: 2000 }
+      itl_ms:
+        dist: normal_pos
+        mean: 30
+        jitter_pct: 30
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 250, dispersion: 0.5 }
+    streaming:
+      abort_midstream: { probability: 0.01 }   # exercise partial streams
+    errors:
+      http:
+        429: { base_prob: 0.05 }               # exercise retries / fallbacks
+        500: { base_prob: 0.02 }
+```
 
-# litellm_config.yaml
+| Gateway feature to test | SimLLM knob |
+|-------------------------|-------------|
+| Retries / fallbacks | `errors.http.429` / `errors.http.500` `base_prob` (optionally with `drift`) |
+| Timeout handling | high `latency.ttft_ms` (e.g. `p50: 5000`) vs. a low gateway `request_timeout` |
+| Partial-stream handling | `streaming.abort_midstream.probability` |
+| Load-aware degradation | `drift` blocks on latency and error probabilities |
+| Cost/budget accounting | `pricing.input_per_1k` / `pricing.output_per_1k` |
+
+LiteLLM's own routing/fallback settings live in the LiteLLM config:
+
+```yaml
+router_settings:
+  num_retries: 2
+  allowed_fails: 3
+  cooldown_time: 30
 litellm_settings:
-  request_timeout: 10  # 10 second timeout
+  fallbacks:
+    - gpt-4: [gpt-4o-mini, claude-3-sonnet]
 ```
 
 ## Portkey
 
-[Portkey](https://portkey.ai) is an AI gateway with advanced routing features.
+[Portkey](https://portkey.ai) is an AI gateway. Bring it up in front of SimLLM
+with the bundled overlay (gateway on port 8787):
 
-### Configuration
+```bash
+SIMLLM_CONFIG=$(pwd)/simllm.example.yaml \
+  docker compose \
+    -f docker/templates/compose-base.yaml \
+    -f docker/templates/compose-portkey.yaml \
+    up
+```
+
+Point a Portkey client at SimLLM as an OpenAI-compatible custom host:
 
 ```javascript
-// portkey-config.js
-const Portkey = require('portkey-ai');
+import Portkey from 'portkey-ai';
 
 const portkey = new Portkey({
   provider: "openai",
-  customHost: "http://simllm:8080/v1",
+  customHost: "http://localhost:8080/v1",   // SimLLM
   apiKey: "anything"
 });
 ```
 
-### Testing Portkey Features
+## UltraLLM and Other OpenAI-Compatible Gateways
 
-#### Load Balancing
-
-```yaml
-# simllm-config.yaml with multiple profiles
-profiles:
-  - name: region-us
-    latency:
-      ttft:
-        type: lognormal
-        p50_ms: 100
-        p95_ms: 200
-
-  - name: region-eu
-    latency:
-      ttft:
-        type: lognormal
-        p50_ms: 150
-        p95_ms: 300
-```
-
-#### Caching
+Any gateway that lets you set a provider `base_url` (or `api_base`) works the
+same way. For [UltraLLM](https://github.com/cognisoc/ultrallm), which uses a
+LiteLLM-compatible `model_list`, point a model's `api_base` at SimLLM:
 
 ```yaml
-# Use deterministic responses for cache testing
-server:
-  seed: 42
-
-profiles:
-  - name: cacheable-model
-    latency:
-      ttft:
-        type: constant
-        value_ms: 500    # Slow enough to benefit from cache
+model_list:
+  - model_name: gpt-4
+    litellm_params:
+      model: openai/gpt-4
+      api_base: http://simllm:8080/v1   # SimLLM synthetic upstream
+      api_key: sk-simllm-fake-key
 ```
+
+This lets you exercise UltraLLM's routing, fallbacks, cost tracking, and budget
+enforcement against SimLLM's synthetic latency/error/cost behavior — no real
+provider spend, and no unverified dependency in your test path.
 
 ## Custom Gateways
 
-### Building a Test Gateway
+For a bespoke gateway, point its upstream at SimLLM and forward streaming
+responses:
 
 ```python
-# Simple gateway example
 from flask import Flask, request, Response
 import requests
 
 app = Flask(__name__)
-
 SIMLLM_URL = "http://localhost:8080"
 
 @app.route('/v1/chat/completions', methods=['POST'])
 def proxy_chat():
-    # Add your gateway logic here
-    # - Authentication
-    # - Rate limiting
-    # - Retries
-    # - Fallbacks
-
-    response = requests.post(
+    # gateway logic: auth, rate limiting, retries, fallbacks ...
+    resp = requests.post(
         f"{SIMLLM_URL}/v1/chat/completions",
         json=request.json,
         headers={"Content-Type": "application/json"},
-        stream=True
+        stream=True,
     )
-
     return Response(
-        response.iter_content(chunk_size=1024),
-        status=response.status_code,
-        content_type=response.headers.get('Content-Type')
+        resp.iter_content(chunk_size=1024),
+        status=resp.status_code,
+        content_type=resp.headers.get('Content-Type'),
     )
 ```
 
-### Testing Custom Gateway
+## Comparing Gateway vs. Upstream Metrics
 
-```yaml
-# simllm-config.yaml for gateway testing
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        base:
-          type: lognormal
-          p50_ms: 200
-          p95_ms: 500
-        under_load:
-          rps_threshold: 50
-          type: lognormal
-          p50_ms: 1000
-          p95_ms: 3000
-
-    errors:
-      rate_limit:
-        base_rate: 0.01
-        under_load:
-          rps_threshold: 50
-          rate: 0.20
-```
-
-## Gateway Testing Scenarios
-
-### 1. Load Balancing Verification
-
-```yaml
-# Run multiple SimLLM instances with different latencies
-# Instance 1 (port 8081)
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        type: constant
-        value_ms: 100
-
-# Instance 2 (port 8082)
-profiles:
-  - name: gpt-4o
-    latency:
-      ttft:
-        type: constant
-        value_ms: 200
-```
-
-Verify gateway distributes load appropriately.
-
-### 2. Circuit Breaker Testing
-
-```yaml
-profiles:
-  - name: unstable
-    errors:
-      server_error:
-        mode: burst
-        burst_size: 10
-        burst_frequency: 0.1
-```
-
-Verify circuit breaker opens after error burst.
-
-### 3. Retry Behavior
-
-```yaml
-profiles:
-  - name: flaky
-    errors:
-      rate_limit:
-        rate: 0.50
-        retry_after_ms: 1000
-```
-
-Verify gateway respects `Retry-After` header.
-
-### 4. Timeout Handling
-
-```yaml
-profiles:
-  - name: slow
-    latency:
-      ttft:
-        type: lognormal
-        p50_ms: 10000    # Very slow
-        p95_ms: 30000
-```
-
-Verify gateway timeout and fallback behavior.
-
-### 5. Rate Limit Aggregation
-
-```yaml
-profiles:
-  - name: rate-limited
-    errors:
-      rate_limit:
-        rate: 0.10
-        retry_after_ms: 60000
-```
-
-Verify gateway aggregates rate limits across clients.
-
-## Metrics Comparison
-
-Compare gateway metrics with SimLLM metrics:
+SimLLM and your gateway both emit metrics; compare them to attribute overhead:
 
 ```promql
-# SimLLM reported TTFT
+# SimLLM-reported TTFT (upstream)
 histogram_quantile(0.95, rate(simllm_ttft_seconds_bucket[5m]))
 
-# Compare with gateway-reported TTFT
-# (should be slightly higher due to gateway overhead)
-histogram_quantile(0.95, rate(gateway_ttft_seconds_bucket[5m]))
-```
-
-## Docker Compose Template
-
-Complete setup for gateway testing:
-
-```yaml
-version: '3.8'
-
-services:
-  simllm:
-    image: simllm/simllm:latest
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./simllm-config.yaml:/config.yaml
-    command: ["--config", "/config.yaml"]
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-
-  gateway:
-    # Your gateway image
-    image: your-gateway:latest
-    ports:
-      - "4000:4000"
-    environment:
-      - UPSTREAM_URL=http://simllm:8080
-    depends_on:
-      simllm:
-        condition: service_healthy
-
-  prometheus:
-    image: prom/prometheus:latest
-    ports:
-      - "9090:9090"
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml
-
-  grafana:
-    image: grafana/grafana:latest
-    ports:
-      - "3000:3000"
-    depends_on:
-      - prometheus
+# Gateway-reported latency should be slightly higher (gateway + network)
+histogram_quantile(0.95, rate(gateway_request_duration_seconds_bucket[5m]))
 ```
 
 ## Troubleshooting
@@ -378,40 +237,30 @@ services:
 ### Gateway Not Connecting
 
 ```bash
-# Check SimLLM is running
 curl http://localhost:8080/health
-
-# Check from gateway container
-docker exec gateway curl http://simllm:8080/health
+docker compose -f docker/templates/compose-base.yaml \
+  -f docker/templates/compose-litellm.yaml exec gateway \
+  curl -f http://simllm:8080/health
 ```
 
-### Unexpected Latencies
+### Rate Limits / Errors Not Triggering
 
-SimLLM latency doesn't include network overhead. Add gateway overhead to expected values:
+Error injection is probabilistic (and may scale with `drift`). Generate enough
+load — for example with the bundled traffic generator (see
+[Load Testing](load-testing.md)) — and confirm the profile's `errors.http`
+probabilities are non-zero.
 
-```
-Expected TTFT = SimLLM TTFT + Gateway Overhead + Network Latency
-```
-
-### Rate Limits Not Triggering
-
-Ensure request rate is high enough to trigger load-aware errors:
-
-```bash
-# Generate sufficient load
-k6 run --vus 100 --duration 60s load-test.js
-```
-
-### Streaming Issues
-
-Verify gateway preserves SSE:
+### Streaming Not Passing Through
 
 ```bash
 # Direct to SimLLM
-curl -N http://localhost:8080/v1/chat/completions -d '{"model":"gpt-4o","stream":true,...}'
+curl -N http://localhost:8080/v1/chat/completions \
+  -d '{"model":"gpt-4","stream":true,"messages":[{"role":"user","content":"hi"}]}'
 
-# Through gateway
-curl -N http://localhost:4000/v1/chat/completions -d '{"model":"gpt-4o","stream":true,...}'
+# Through the gateway
+curl -N http://localhost:4000/v1/chat/completions \
+  -H "Authorization: Bearer sk-simllm-bench-1234" \
+  -d '{"model":"gpt-4","stream":true,"messages":[{"role":"user","content":"hi"}]}'
 ```
 
-Both should stream tokens with similar timing.
+Both should stream tokens (`data: …` chunks ending in `data: [DONE]`).

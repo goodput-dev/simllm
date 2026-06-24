@@ -1,64 +1,77 @@
 # Concepts
 
-Understand the core concepts behind SimLLM's realistic LLM simulation.
+Understand the realism model behind SimLLM's synthetic LLM behavior.
 
 ## Overview
 
-SimLLM simulates real LLM provider behavior by modeling:
+SimLLM is a synthetic upstream: it never calls a real provider. Instead it generates each response entirely in-process from a seeded RNG, modeling the behaviors that actually break LLM gateways:
 
-- **Latency patterns** - Time to first token (TTFT) and inter-token latency (ITL)
-- **Load drift** - Behavior changes under increased traffic
-- **Error injection** - Rate limits, server errors, timeouts
-- **Quality degradation** - Refusals, malformed outputs, shortened responses
-- **Determinism** - Reproducible results for CI/CD
+- **Latency** — time to first token (TTFT) and inter-token latency (ITL), sampled from configurable distributions
+- **Load drift** — TTFT, ITL, and the 429 rate-limit probability rise with current RPS
+- **Error injection** — rate limits (429), server errors (500), and timeouts
+- **Quality degradation** — refusals, invalid structured output, and degrade modes
+- **Determinism** — same seed + same request order ⇒ identical behavior, so CI runs reproduce
+
+Because all of this is local and deterministic, SimLLM also runs fully offline — see [Trust & Supply Chain](../trust/index.md).
 
 ## Key Concepts
 
 | Concept | Description |
 |---------|-------------|
-| [Architecture](architecture.md) | System design and data flow |
-| [Load Drift](load-drift.md) | How behavior changes with RPS |
-| [Determinism](determinism.md) | Reproducible test runs |
-| [Streaming](streaming.md) | SSE token streaming behavior |
-| [Error Injection](error-injection.md) | Error modes and quality degradation |
+| [Architecture](architecture.md) | Crate layout and the per-request pipeline |
+| [Determinism](determinism.md) | Seeding model and reproducible runs |
+| [Load Drift](load-drift.md) | How behavior changes with RPS via drift points |
+| [Streaming](streaming.md) | SSE token cadence, TTFT/ITL, mid-stream abort |
+| [Error Injection](error-injection.md) | 429/500/timeout, refusals, quality degradation |
 
-## How It Works
+## How a request is handled
 
 ```
-Request arrives
+Request arrives (POST /v1/chat/completions)
      │
      ▼
-┌─────────────────┐
-│  Select Profile │ ← Based on model name
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│   Select Bot    │ ← Weighted random
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Check Preflight │ ← Rate limits, errors
-│     Errors      │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Generate Stream │ ← TTFT → ITL delays → tokens
-└────────┬────────┘
-         │
-         ▼
-   SSE Response
+┌────────────────────┐
+│ Select profile     │ ← matched by the request's `model` name
+└─────────┬──────────┘
+          │
+          ▼
+┌────────────────────┐
+│ Derive request RNG │ ← request `seed`, else next ordered seed from the dispenser
+└─────────┬──────────┘
+          │
+          ▼
+┌────────────────────┐
+│ Sample load (RPS)  │ ← sliding-window RPS feeds drift interpolation
+└─────────┬──────────┘
+          │
+          ▼
+┌────────────────────┐
+│ Pre-flight checks  │ ← 429? 500? refusal?  (one RNG stream, in order)
+└─────────┬──────────┘
+          │
+          ▼
+┌────────────────────┐
+│ Sample TTFT        │ ← + drift; then check timeout
+└─────────┬──────────┘
+          │
+          ▼
+┌────────────────────┐
+│ Generate + stream  │ ← per-token ITL sleep; possible mid-stream abort / degrade
+└─────────┬──────────┘
+          │
+          ▼
+  SSE chunks → [DONE]   (or complete JSON for non-streaming)
 ```
 
-## Realism Philosophy
+All random draws for a single request come from **one** `ChaCha8Rng` stream seeded once, so the order of checks above is part of what makes a request reproducible.
+
+## Realism philosophy
 
 SimLLM prioritizes **behavioral realism** over response content:
 
-1. **Timing is accurate** - TTFT and ITL match real provider distributions
-2. **Errors are realistic** - 429s spike under load, timeouts occur mid-stream
-3. **Content is synthetic** - Token content is generated, not from real models
-4. **Load affects behavior** - Latency and errors increase with RPS
+1. **Timing is the product** — TTFT and ITL match the distributions you configure; content is synthetic filler.
+2. **Errors are realistic** — 429s climb under load, timeouts fire after TTFT, streams abort mid-flight.
+3. **Load affects behavior** — latency and the rate-limit probability interpolate with current RPS.
+4. **Determinism by default** — fix `server.seed` (or pass a per-request `seed`) and runs reproduce.
 
-This approach lets you stress-test gateway retry logic, timeout handling, and circuit breakers without incurring real API costs.
+This lets you stress-test gateway retry logic, timeout handling, circuit breakers, and fallbacks without incurring real API costs — and without phoning home.

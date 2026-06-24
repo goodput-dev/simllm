@@ -2,6 +2,14 @@
 
 Running SimLLM on Kubernetes.
 
+SimLLM is a stateless, dependency-light synthetic provider with no outbound
+calls, so it deploys like any small stateless service. The container's default
+command is `serve --config /etc/simllm/config.yaml`; override `args` to point at
+your mounted config. Build the image from
+[`docker/Dockerfile`](https://github.com/cognisoc/simllm/blob/main/docker/Dockerfile)
+or use a signed release image (see
+[Supply-Chain Provenance](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md)).
+
 ## Quick Start
 
 ### Basic Deployment
@@ -26,8 +34,8 @@ spec:
     spec:
       containers:
       - name: simllm
-        image: simllm/simllm:latest
-        args: ["--config", "/config/config.yaml"]
+        image: simllm:latest
+        args: ["serve", "--config", "/config/config.yaml"]
         ports:
         - containerPort: 8080
           name: http
@@ -73,11 +81,12 @@ data:
       listen: 0.0.0.0:8080
     profiles:
       - name: gpt-4o
+        protocol: openai
         latency:
-          ttft:
-            type: lognormal
-            p50_ms: 200
-            p95_ms: 500
+          ttft_ms:
+            dist: lognormal
+            p50: 200
+            p95: 500
 ```
 
 ### Deploy
@@ -105,32 +114,37 @@ data:
 
     profiles:
       - name: gpt-4o
+        protocol: openai
         latency:
-          ttft:
-            type: lognormal
-            p50_ms: 200
-            p95_ms: 500
-          itl:
-            type: lognormal
-            p50_ms: 30
-            p95_ms: 80
+          ttft_ms:
+            dist: lognormal
+            p50: 200
+            p95: 500
+          itl_ms:
+            dist: normal_pos
+            mean: 30
+            jitter_pct: 30
         tokens:
-          output:
-            type: lognormal
-            p50: 100
-            p95: 300
+          output_len_tokens:
+            dist: negbin
+            mean: 100
+            dispersion: 0.4
 
     bots:
       - name: helpdesk
         weight: 0.5
-      - name: analyst
+        prompt_set: helpdesk
+      - name: summarizer
         weight: 0.3
+        prompt_set: long_context
       - name: tool_user
         weight: 0.2
+        prompt_set: tool_calls
 
     observability:
       prometheus:
         enabled: true
+        listen: 0.0.0.0:9090
 ```
 
 ### Secret for Sensitive Data
@@ -179,6 +193,9 @@ spec:
 
 ### Multiple Replicas with Same Seed
 
+The seed is set in the config file (`server.seed`), not as a CLI flag. Mount the
+same ConfigMap into every replica so they share a seed:
+
 ```yaml
 apiVersion: apps/v1
 kind: Deployment
@@ -190,12 +207,15 @@ spec:
     spec:
       containers:
       - name: simllm
-        image: simllm/simllm:latest
-        args:
-        - "--config"
-        - "/config/config.yaml"
-        - "--seed"
-        - "42"  # Same seed for all replicas
+        image: simllm:latest
+        args: ["serve", "--config", "/config/config.yaml"]  # config sets server.seed: 42
+        volumeMounts:
+        - name: config
+          mountPath: /config
+      volumes:
+      - name: config
+        configMap:
+          name: simllm-config
 ```
 
 ## Health Probes
@@ -205,7 +225,7 @@ spec:
 ```yaml
 containers:
 - name: simllm
-  image: simllm/simllm:latest
+  image: simllm:latest
   livenessProbe:
     httpGet:
       path: /health
@@ -238,7 +258,7 @@ containers:
 ```yaml
 containers:
 - name: simllm
-  image: simllm/simllm:latest
+  image: simllm:latest
   resources:
     requests:
       cpu: "100m"
@@ -301,13 +321,20 @@ spec:
 
 ### OpenTelemetry Collector Sidecar
 
+SimLLM reads the OTLP endpoint from its config file
+(`observability.otel.endpoint`), not from an environment variable. Point it at a
+collector running alongside the pod:
+
 ```yaml
+# In the mounted config:
+#   observability:
+#     otel:
+#       enabled: true
+#       endpoint: http://localhost:4318
 containers:
 - name: simllm
-  image: simllm/simllm:latest
-  env:
-  - name: OTEL_EXPORTER_OTLP_ENDPOINT
-    value: "http://localhost:4318"
+  image: simllm:latest
+  args: ["serve", "--config", "/config/config.yaml"]
 
 - name: otel-collector
   image: otel/opentelemetry-collector:latest
@@ -380,7 +407,7 @@ spec:
 replicaCount: 2
 
 image:
-  repository: simllm/simllm
+  repository: simllm
   tag: latest
   pullPolicy: IfNotPresent
 
@@ -394,11 +421,12 @@ config:
     seed: 42
   profiles:
     - name: gpt-4o
+      protocol: openai
       latency:
-        ttft:
-          type: lognormal
-          p50_ms: 200
-          p95_ms: 500
+        ttft_ms:
+          dist: lognormal
+          p50: 200
+          p95: 500
 
 resources:
   requests:

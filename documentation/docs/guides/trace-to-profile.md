@@ -48,6 +48,46 @@ For accurate simulation, capture these metrics from production:
 | Prompt type | Different behaviors per use case |
 | Abort events | Mid-stream disconnections |
 
+## Two Paths: Native Fitter vs. Analysis Script
+
+SimLLM gives you two ways to fit a profile from traces:
+
+| Path | Tool | When to use |
+|------|------|-------------|
+| **Native fitter** | `simllm fit` (the `simllm-fitter` crate) | You have a trace file (`.json` or `.csv`) and want a profile YAML straight from the SimLLM binary — no Python. |
+| **Analysis script** | [`scripts/analyze_traces.py`](https://github.com/cognisoc/simllm/blob/main/scripts/analyze_traces.py) | Quick exploratory analysis of a JSONL file with printed percentiles. |
+
+To *collect* the traces in the first place, you can also run SimLLM's recording
+proxy in front of your real provider:
+
+```bash
+# Record real traffic to a trace file, then fit from it
+simllm proxy --upstream https://api.openai.com --listen 0.0.0.0:8080 --output traces.json
+simllm fit --input traces.json --output profile.yaml --model gpt-4o
+```
+
+`simllm fit` flags:
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `-i, --input` | Input trace file (`.json` or `.csv`) | required |
+| `-o, --output` | Output profile YAML | required |
+| `--model` | Filter traces by model name | all |
+| `--name` | Name for the fitted profile | `fitted_profile` |
+| `--min-samples` | Minimum samples required to fit | `30` |
+
+`simllm proxy` flags:
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--upstream` | Upstream LLM API URL to forward to | required |
+| `--listen` | Address to listen on | `0.0.0.0:8080` |
+| `-o, --output` | Captured-traces output file (JSON) | — |
+| `--api-key` | API key passed upstream (env `LLM_API_KEY`) | — |
+
+The rest of this guide walks through the analysis-script path (and the metrics
+to capture), which produces the same profile schema as the native fitter.
+
 ## Capturing Traces
 
 ### Option 1: OpenTelemetry Instrumentation
@@ -151,7 +191,7 @@ Once you have captured traces, analyze them to extract distribution parameters.
 Analyze LLM traces and generate SimLLM profile configuration.
 
 Usage:
-    python analyze_traces.py traces.jsonl --model gpt-4o
+    python scripts/analyze_traces.py traces.jsonl --model gpt-4o
 """
 
 import json
@@ -350,10 +390,10 @@ Create a JSONL file with one trace per line:
 
 ```bash
 # Analyze all traces
-python analyze_traces.py production_traces.jsonl -o simllm-profile.yaml
+python scripts/analyze_traces.py production_traces.jsonl -o simllm-profile.yaml
 
 # Filter by model
-python analyze_traces.py production_traces.jsonl --model gpt-4o -o gpt4o-profile.yaml
+python scripts/analyze_traces.py production_traces.jsonl --model gpt-4o -o gpt4o-profile.yaml
 ```
 
 Example output:

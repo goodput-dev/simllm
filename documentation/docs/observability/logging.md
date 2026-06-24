@@ -22,13 +22,13 @@ SimLLM uses structured logging with configurable verbosity levels. Logs are outp
 
 ```bash
 # Environment variable
-RUST_LOG=info simllm --config config.yaml
+RUST_LOG=info simllm serve --config config.yaml
 
 # Per-module
-RUST_LOG=simllm=debug,simllm::server=trace simllm --config config.yaml
+RUST_LOG=simllm=debug,simllm::server=trace simllm serve --config config.yaml
 
 # Multiple modules
-RUST_LOG=simllm=info,tower_http=debug simllm --config config.yaml
+RUST_LOG=simllm=info,tower_http=debug simllm serve --config config.yaml
 ```
 
 ## Log Format
@@ -86,7 +86,7 @@ ERROR simllm::server > Connection error: Connection reset by peer
 
 ```bash
 # Verbose logging for development
-RUST_LOG=simllm=debug simllm --config config.yaml
+RUST_LOG=simllm=debug simllm serve --config config.yaml
 ```
 
 Output:
@@ -104,7 +104,7 @@ DEBUG simllm::generator > Token 2: " world"
 
 ```bash
 # Minimal logging for production
-RUST_LOG=warn simllm --config config.yaml
+RUST_LOG=warn simllm serve --config config.yaml
 ```
 
 Output:
@@ -117,13 +117,13 @@ ERROR simllm::server > Internal error: database connection failed
 
 ```bash
 # Debug only request handling
-RUST_LOG=simllm::handler=debug simllm --config config.yaml
+RUST_LOG=simllm::handler=debug simllm serve --config config.yaml
 
 # Debug HTTP layer
-RUST_LOG=tower_http=debug simllm --config config.yaml
+RUST_LOG=tower_http=debug simllm serve --config config.yaml
 
 # Trace everything
-RUST_LOG=trace simllm --config config.yaml
+RUST_LOG=trace simllm serve --config config.yaml
 ```
 
 ## Docker Logging
@@ -147,7 +147,7 @@ docker logs --since 2024-01-15T10:00:00 simllm
 # docker-compose.yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: simllm:latest
     environment:
       - RUST_LOG=info
     logging:
@@ -217,7 +217,7 @@ spec:
 ```yaml
 containers:
 - name: simllm
-  image: simllm/simllm:latest
+  image: simllm:latest
 
 - name: fluentbit
   image: fluent/fluent-bit:latest
@@ -234,7 +234,7 @@ containers:
 # docker-compose.yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: simllm:latest
     logging:
       driver: loki
       options:
@@ -272,7 +272,7 @@ services:
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: simllm:latest
     logging:
       driver: gelf
       options:
@@ -342,25 +342,25 @@ Trace: Span { request_id: "abc123", model: "gpt-4o", ... }
 echo $RUST_LOG
 
 # Try explicit level
-RUST_LOG=simllm=info simllm --config config.yaml
+RUST_LOG=simllm=info simllm serve --config config.yaml
 
 # Check stderr redirection
-simllm --config config.yaml 2>&1 | head
+simllm serve --config config.yaml 2>&1 | head
 ```
 
 ### Too Many Logs
 
 ```bash
 # Reduce verbosity
-RUST_LOG=warn simllm --config config.yaml
+RUST_LOG=warn simllm serve --config config.yaml
 
 # Filter specific modules
-RUST_LOG=simllm=info,tower_http=warn simllm --config config.yaml
+RUST_LOG=simllm=info,tower_http=warn simllm serve --config config.yaml
 ```
 
 ### Missing Request Logs
 
 ```bash
 # Enable handler debug logs
-RUST_LOG=simllm::handler=debug simllm --config config.yaml
+RUST_LOG=simllm::handler=debug simllm serve --config config.yaml
 ```

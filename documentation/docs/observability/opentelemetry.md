@@ -31,27 +31,26 @@ observability:
 Each chat completion request creates a span:
 
 ```
-Span: simllm.chat_completion
-├── Attributes
-│   ├── request_id: "abc123"
-│   ├── model: "gpt-4o"
-│   ├── profile: "gpt-4o"
-│   ├── bot_type: "helpdesk"
-│   ├── llm.stream: true
-│   ├── llm.tokens.input: 25
-│   ├── llm.tokens.output: 150
-│   ├── llm.ttft_ms: 235
-│   ├── llm.itl_ms_avg: 32
-│   └── http.status_code: 200
-├── Events
-│   ├── first_token
-│   └── stream_complete
-└── Status: OK
+Span (chat completion request)
+├── request_id: "abc123"
+├── model: "gpt-4o"
+├── profile: "openai_like_v1"
+├── bot_type: "helpdesk"
+├── llm.stream: true
+├── llm.tokens.input: 25
+├── llm.tokens.output: 150
+├── llm.cost.usd: 0.0042
+├── llm.ttft_ms: 235
+├── llm.itl_ms_avg: 32
+├── llm.stream.aborted: false
+├── llm.quality.degraded: false
+└── llm.error.code: <set only on error>
 ```
 
 ### Span Attributes
 
-#### Request Attributes
+These attributes are recorded on the request span (see
+`LlmSpanAttributes` in `simllm-telemetry`):
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
@@ -59,37 +58,15 @@ Span: simllm.chat_completion
 | `model` | string | Requested model name |
 | `profile` | string | Selected profile name |
 | `bot_type` | string | Selected bot type |
-| `http.method` | string | HTTP method (POST) |
-| `http.url` | string | Request URL |
-| `http.status_code` | int | Response status code |
-
-#### LLM Attributes
-
-| Attribute | Type | Description |
-|-----------|------|-------------|
 | `llm.stream` | bool | Streaming enabled |
 | `llm.tokens.input` | int | Input token count |
 | `llm.tokens.output` | int | Output token count |
+| `llm.cost.usd` | float | Estimated cost for the request (USD) |
 | `llm.ttft_ms` | float | Time to first token (ms) |
 | `llm.itl_ms_avg` | float | Average inter-token latency (ms) |
-| `llm.stream.aborted` | bool | Stream was aborted |
-| `llm.finish_reason` | string | Completion finish reason |
-
-#### Context Attributes
-
-| Attribute | Type | Description |
-|-----------|------|-------------|
-| `simllm.rps` | float | RPS at request time |
-| `simllm.load_factor` | float | Load drift factor (0-1) |
-| `simllm.seed` | int | Request seed |
-
-### Span Events
-
-| Event | Description |
-|-------|-------------|
-| `first_token` | First token generated |
-| `stream_complete` | Stream finished |
-| `error` | Error occurred |
+| `llm.stream.aborted` | bool | Stream was aborted mid-response |
+| `llm.quality.degraded` | bool | Quality degradation was applied |
+| `llm.error.code` | string | Error code (set only when the request errors) |
 
 ## Collector Configuration
 
@@ -129,12 +106,21 @@ service:
 
 ### Docker Compose
 
+SimLLM reads the OTLP endpoint from its config file
+(`observability.otel.endpoint`), not from an environment variable. Mount a
+config that enables OTel and points at the collector:
+
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
-    environment:
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+    image: simllm:latest
+    # config.yaml contains:
+    #   observability:
+    #     otel:
+    #       enabled: true
+    #       endpoint: http://otel-collector:4318
+    volumes:
+      - ./config.yaml:/etc/simllm/config.yaml:ro
 
   otel-collector:
     image: otel/opentelemetry-collector:latest
