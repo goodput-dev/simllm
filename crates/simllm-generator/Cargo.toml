@@ -2,6 +2,7 @@
 name = "simllm-generator"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 simllm-core = { workspace = true }
