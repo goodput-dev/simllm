@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+# NOTE (SLSA hardening): third-party actions are tag-pinned; pin to full commit SHAs
+# for SLSA L3.
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }} --bins
+      - name: Package binaries
+        shell: bash
+        run: |
+          cd target/${{ matrix.target }}/release
+          tar czvf ../../../simllm-${{ github.ref_name }}-${{ matrix.target }}.tar.gz \
+            simllm simllm-proxy simllm-traffic 2>/dev/null || \
+            tar czvf ../../../simllm-${{ github.ref_name }}-${{ matrix.target }}.tar.gz simllm
+          cd -
+      - uses: actions/upload-artifact@v7
+        with:
+          name: simllm-${{ matrix.target }}
+          path: simllm-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
+
+  release:
+    name: Create signed, attested release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write       # keyless cosign signing + SLSA attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+      - name: Collect + checksum
+        shell: bash
+        run: |
+          cd artifacts && find . -name "*.tar.gz" -exec mv {} . \;
+          sha256sum *.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      # --- Supply-chain provenance (docs/PROVENANCE.md) ---
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: artifacts/simllm-${{ github.ref_name }}.cdx.json
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+      - name: Sign artifacts (keyless) and record to Rekor
+        working-directory: artifacts
+        shell: bash
+        run: |
+          for f in *.tar.gz SHA256SUMS.txt *.cdx.json; do
+            [ -e "$f" ] || continue
+            cosign sign-blob --yes --output-signature "$f.sig" --output-certificate "$f.pem" "$f"
+          done
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'artifacts/*.tar.gz'
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/*.tar.gz
+            artifacts/SHA256SUMS.txt
+            artifacts/*.cdx.json
+            artifacts/*.sig
+            artifacts/*.pem
+          generate_release_notes: true
+          body: |
+            ### Supply-chain provenance
+            Every artifact is cosign-signed (keyless, recorded in Rekor), ships a
+            CycloneDX SBOM, and carries a SLSA build-provenance attestation. See
+            [docs/PROVENANCE.md](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md).
