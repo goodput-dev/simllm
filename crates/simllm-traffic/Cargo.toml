@@ -39,7 +39,7 @@ parking_lot.workspace = true
 bytes = "1"
 
 # TUI dashboard
-ratatui = "0.29"
+ratatui = "0.30"
 crossterm = "0.28"
 
 # Process monitoring
