@@ -42,7 +42,7 @@ crossterm = "0.28"
 hdrhistogram = "7.5"
 
 # Rate limiting
-governor = "0.8"
+governor = "0.10"
 nonzero_ext = "0.3"
 
 # Duration parsing
