@@ -208,6 +208,9 @@ pub async fn messages(
     }
 }
 
+// Args are the fixed SSE event context (request id, profile, bot type,
+// model, params, latency); a params struct would only re-name them.
+#[allow(clippy::too_many_arguments)]
 fn generate_anthropic_sse_stream(
     request_id: String,
     profile: String,

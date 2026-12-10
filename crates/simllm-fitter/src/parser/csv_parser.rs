@@ -47,7 +47,7 @@ struct CsvRow {
 }
 
 impl CsvRow {
-    fn to_trace_record(self) -> Result<TraceRecord, FitterError> {
+    fn into_trace_record(self) -> Result<TraceRecord, FitterError> {
         // Parse timestamp
         let timestamp: DateTime<Utc> = self.timestamp.parse().map_err(|e| {
             FitterError::ParseError(format!("Invalid timestamp '{}': {}", self.timestamp, e))
@@ -98,7 +98,7 @@ pub fn parse_csv(path: &Path) -> Result<TraceDataset, FitterError> {
         match result {
             Ok(row) => {
                 let row: CsvRow = row;
-                match row.to_trace_record() {
+                match row.into_trace_record() {
                     Ok(trace) => traces.push(trace),
                     Err(e) => errors.push(format!("Row {}: {}", idx + 2, e)),
                 }
@@ -150,7 +150,7 @@ pub fn parse_csv_str(csv: &str) -> Result<TraceDataset, FitterError> {
     for result in reader.deserialize() {
         let row: CsvRow =
             result.map_err(|e| FitterError::ParseError(format!("CSV parse error: {}", e)))?;
-        traces.push(row.to_trace_record()?);
+        traces.push(row.into_trace_record()?);
     }
 
     if traces.is_empty() {

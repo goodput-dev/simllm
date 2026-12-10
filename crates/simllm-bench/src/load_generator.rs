@@ -134,6 +134,10 @@ impl LoadGenerator {
     }
 
     /// Worker loop that sends requests
+    //
+    // Args are the fixed set of per-worker handles/params; grouping them in a
+    // struct would only re-name the same fields.
+    #[allow(clippy::too_many_arguments)]
     async fn worker_loop(
         worker_id: u32,
         client: Client,
@@ -263,8 +267,7 @@ impl LoadGenerator {
                                 let line = buffer[..line_end].trim().to_string();
                                 buffer = buffer[line_end + 1..].to_string();
 
-                                if line.starts_with("data: ") {
-                                    let data = &line[6..];
+                                if let Some(data) = line.strip_prefix("data: ") {
                                     if data == "[DONE]" {
                                         break;
                                     }

@@ -3,8 +3,8 @@
 mod csv_parser;
 mod json;
 
-pub use csv_parser::parse_csv;
-pub use json::parse_json;
+pub use csv_parser::{parse_csv, parse_csv_str};
+pub use json::{parse_json, parse_json_str};
 
 use crate::fit::FitterError;
 use crate::trace::TraceDataset;

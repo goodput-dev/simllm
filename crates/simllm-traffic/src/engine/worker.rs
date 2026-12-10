@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 
 use crate::config::ModelSelectionConfig;
-use crate::gateway::{ChatRequest, Gateway, GatewayError, StreamChunk};
+use crate::gateway::{ChatRequest, Gateway};
 use crate::monitor::MetricsCollector;
 use crate::prompt::{PromptRegistry, ResolvedPrompt};
 use crate::user::{ChatMessage, PersonaConfig, ThinkTimeConfig, UserSession};
@@ -67,6 +67,10 @@ pub struct TrafficWorker {
 
 impl TrafficWorker {
     /// Create a new traffic worker
+    //
+    // Args are the fixed per-worker wiring (id, seed, persona, gateway,
+    // registry, channels, metrics); a params struct would only re-name them.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: u32,
         seed: u64,
@@ -159,8 +163,6 @@ impl TrafficWorker {
     }
 
     fn ensure_session(&mut self) {
-        use rand::Rng;
-
         let should_new_session = self.session.is_none()
             || self
                 .session
@@ -192,8 +194,6 @@ impl TrafficWorker {
     }
 
     fn select_model(&mut self) -> String {
-        use rand::Rng;
-
         // Check persona preferences first
         if let Some(ref prefs) = self.persona.model_preferences {
             let total_weight: f64 = prefs.models.iter().map(|m| m.weight).sum();
@@ -340,8 +340,6 @@ impl TrafficWorker {
     }
 
     fn calculate_think_time(&self, result: &RequestResult) -> Duration {
-        use rand::Rng;
-
         match &self.persona.behavior.think_time {
             ThinkTimeConfig::Fixed { seconds } => Duration::from_secs_f64(*seconds),
 

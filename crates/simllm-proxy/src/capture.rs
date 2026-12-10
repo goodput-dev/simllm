@@ -2,7 +2,6 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -63,8 +62,7 @@ impl TraceCollector {
     pub fn flush(&self) -> Result<(), std::io::Error> {
         if let TraceOutput::File(path) = &self.output {
             let dataset = self.to_dataset();
-            let json = serde_json::to_string_pretty(&dataset)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            let json = serde_json::to_string_pretty(&dataset).map_err(std::io::Error::other)?;
 
             let mut file = File::create(path)?;
             file.write_all(json.as_bytes())?;

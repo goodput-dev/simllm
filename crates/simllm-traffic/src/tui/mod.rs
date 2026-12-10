@@ -19,7 +19,6 @@ use ratatui::{
 };
 
 use crate::monitor::{GatewayResponseMetrics, MetricsCollector, ProcessMetrics};
-use crate::scenario::ScenarioRunner;
 
 /// TUI application state
 pub struct TuiApp {

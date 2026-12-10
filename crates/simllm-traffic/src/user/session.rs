@@ -4,7 +4,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
-use super::{ContextMode, PersonaConfig, SessionConfig};
+use super::{ContextMode, PersonaConfig};
 
 /// Active user session state
 #[derive(Debug, Clone)]
@@ -163,6 +163,7 @@ impl ChatMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::user::SessionConfig;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
     use simllm_core::Distribution;

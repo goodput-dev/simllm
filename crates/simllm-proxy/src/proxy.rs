@@ -15,13 +15,12 @@ use axum::{
 };
 use futures_util::{Stream, StreamExt};
 use reqwest::Client;
-use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use simllm_core::types::ChatCompletionRequest;
 
 use crate::capture::{TraceBuilder, TraceCollector};
-use crate::config::{ProxyConfig, TraceOutput};
+use crate::config::ProxyConfig;
 
 /// Capture proxy server
 pub struct CaptureProxy {

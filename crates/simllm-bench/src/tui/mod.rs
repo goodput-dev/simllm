@@ -25,6 +25,10 @@ use crate::results::BenchmarkResults;
 use crate::BenchConfig;
 
 /// Run the TUI dashboard
+//
+// Args are the fixed wiring of the dashboard (generator, collectors,
+// channels, shutdown, config); a params struct would only re-name them.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_tui(
     load_generator: LoadGenerator,
     metrics_collector: MetricsCollector,

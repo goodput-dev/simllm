@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 /// Claude uses a different streaming format than OpenAI:
 /// - Named event types via the `event:` field
 /// - Explicit block management (start/delta/stop)
-/// - Sequence: message_start -> content_block_start -> content_block_delta* ->
-///             content_block_stop -> message_delta -> message_stop
-
+/// - Sequence: `message_start` -> `content_block_start` -> `content_block_delta*` ->
+///   `content_block_stop` -> `message_delta` -> `message_stop`
+///
 /// Message start event - sent at the beginning of the stream
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MessageStartEvent {

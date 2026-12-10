@@ -1,6 +1,5 @@
 //! Scenario runner.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
@@ -11,7 +10,10 @@ pub struct ScenarioRunner {
     config: ScenarioConfig,
     started_at: Option<Instant>,
     current_phase_idx: usize,
-    shutdown_rx: watch::Receiver<bool>,
+    /// Kept alongside the coordinator's shutdown channel for API symmetry;
+    /// shutdown is currently observed by the coordinator loop directly
+    /// (see TrafficCoordinator::run_scenario).
+    _shutdown_rx: watch::Receiver<bool>,
 }
 
 impl ScenarioRunner {
@@ -21,7 +23,7 @@ impl ScenarioRunner {
             config,
             started_at: None,
             current_phase_idx: 0,
-            shutdown_rx,
+            _shutdown_rx: shutdown_rx,
         }
     }
 

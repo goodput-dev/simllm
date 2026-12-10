@@ -46,6 +46,10 @@ pub fn init_prometheus() -> Result<PrometheusHandle, TelemetryError> {
 }
 
 /// Record metrics for a completed request
+//
+// The arguments mirror the metric label/value set of a completed request
+// exactly; a params struct would only re-hide the same fields.
+#[allow(clippy::too_many_arguments)]
 pub fn record_request(
     profile: &str,
     bot_type: &str,

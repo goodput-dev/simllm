@@ -125,11 +125,7 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
     info!("SimLLM starting with config: {:?}", args.config);
 
     // Initialize store
-    let storage_path = args
-        .storage
-        .as_ref()
-        .map(|s| s.as_str())
-        .unwrap_or(&config.storage.path);
+    let storage_path = args.storage.as_deref().unwrap_or(&config.storage.path);
     let store = Store::open(storage_path)?;
     info!("Opened store at: {}", storage_path);
 
@@ -159,11 +155,7 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
         .with_state(state);
 
     // Determine listen address
-    let listen_addr = args
-        .listen
-        .as_ref()
-        .map(|s| s.as_str())
-        .unwrap_or(&config.server.listen);
+    let listen_addr = args.listen.as_deref().unwrap_or(&config.server.listen);
     let addr: SocketAddr = listen_addr.parse()?;
 
     // Start server

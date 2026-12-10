@@ -4,8 +4,7 @@ use rand::{Rng, RngExt};
 use std::collections::HashMap;
 
 use super::{
-    builtin, PromptCategory, PromptConfig, PromptDefaults, PromptTemplate, ResolvedPrompt,
-    VariableValues,
+    builtin, PromptCategory, PromptConfig, PromptTemplate, ResolvedPrompt, VariableValues,
 };
 use crate::user::ChatMessage;
 

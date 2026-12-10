@@ -30,7 +30,7 @@ pub fn fit_error_rates(traces: &[TraceRecord]) -> ErrorRates {
 
     let server_error_count = traces
         .iter()
-        .filter(|t| matches!(t.status_code, Some(code) if code >= 500 && code < 600))
+        .filter(|t| matches!(t.status_code, Some(code) if (500..600).contains(&code)))
         .count() as f64;
 
     let total_error_count = traces.iter().filter(|t| !t.is_success()).count() as f64;

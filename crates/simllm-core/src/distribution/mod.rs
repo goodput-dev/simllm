@@ -201,7 +201,7 @@ mod tests {
         let samples: Vec<f64> = (0..1000).map(|_| dist.sample(&mut rng)).collect();
 
         // All samples should be in [0, 1]
-        assert!(samples.iter().all(|&x| x >= 0.0 && x <= 1.0));
+        assert!(samples.iter().all(|&x| (0.0..=1.0).contains(&x)));
     }
 
     #[test]

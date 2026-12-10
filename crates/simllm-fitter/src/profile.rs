@@ -67,13 +67,6 @@ impl ProfileFitter {
         let error_rates = fit_error_rates(&dataset.traces);
         let errors_config = error_rates.to_errors_config();
 
-        // Determine model based on first trace
-        let model_name = dataset
-            .traces
-            .first()
-            .map(|t| t.model.clone())
-            .unwrap_or_else(|| name.to_string());
-
         Ok(ProviderProfile {
             name: name.to_string(),
             protocol: "openai".to_string(), // Default to OpenAI protocol
@@ -122,7 +115,7 @@ impl ProfileFitter {
                     let gamma = self.fit_as_gamma(samples);
 
                     match (lognormal, gamma) {
-                        (Ok(ln), Ok(gm)) => {
+                        (Ok(ln), Ok(_gm)) => {
                             // Compare fit quality
                             // For now, prefer lognormal as it's more commonly used
                             Ok(ln)
@@ -194,7 +187,7 @@ impl ProfileFitter {
         // ITL is typically much smaller than TTFT
         // Estimate as ~5-10% of TTFT values
         match ttft_dist {
-            Distribution::Lognormal { p50, p95 } => {
+            Distribution::Lognormal { p50, p95: _ } => {
                 Distribution::NormalPos {
                     mean: p50 * 0.07, // ~7% of TTFT p50
                     jitter_pct: 30.0,

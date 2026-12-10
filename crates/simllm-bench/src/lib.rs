@@ -285,6 +285,10 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
 }
 
 /// Run benchmark in text mode (no TUI)
+//
+// Args are the fixed wiring of the text-mode run (generator, collectors,
+// channels, shutdown, config); a params struct would only re-name them.
+#[allow(clippy::too_many_arguments)]
 async fn run_text_mode(
     load_generator: load_generator::LoadGenerator,
     metrics_collector: metrics_collector::MetricsCollector,

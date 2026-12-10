@@ -58,7 +58,7 @@ impl ArtifactExporter {
     pub fn export_summary(&self, summary: &SummaryArtifact) -> Result<(), TelemetryError> {
         let path = self.output_dir.join("summary.json");
         let content = serde_json::to_string_pretty(summary)
-            .map_err(|e| TelemetryError::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+            .map_err(|e| TelemetryError::Io(std::io::Error::other(e)))?;
         std::fs::write(path, content)?;
         Ok(())
     }
@@ -67,7 +67,7 @@ impl ArtifactExporter {
     pub fn export_cost(&self, cost: &CostArtifact) -> Result<(), TelemetryError> {
         let path = self.output_dir.join("cost.json");
         let content = serde_json::to_string_pretty(cost)
-            .map_err(|e| TelemetryError::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+            .map_err(|e| TelemetryError::Io(std::io::Error::other(e)))?;
         std::fs::write(path, content)?;
         Ok(())
     }
@@ -76,7 +76,7 @@ impl ArtifactExporter {
     pub fn export_errors(&self, errors: &ErrorsArtifact) -> Result<(), TelemetryError> {
         let path = self.output_dir.join("errors.json");
         let content = serde_json::to_string_pretty(errors)
-            .map_err(|e| TelemetryError::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+            .map_err(|e| TelemetryError::Io(std::io::Error::other(e)))?;
         std::fs::write(path, content)?;
         Ok(())
     }

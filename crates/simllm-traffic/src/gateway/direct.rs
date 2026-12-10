@@ -82,15 +82,11 @@ impl Gateway for DirectGateway {
             .as_str()
             .map(String::from);
 
-        let usage = if let Some(usage_obj) = body.get("usage") {
-            Some(TokenUsage {
-                prompt_tokens: usage_obj["prompt_tokens"].as_u64().unwrap_or(0) as u32,
-                completion_tokens: usage_obj["completion_tokens"].as_u64().unwrap_or(0) as u32,
-                total_tokens: usage_obj["total_tokens"].as_u64().unwrap_or(0) as u32,
-            })
-        } else {
-            None
-        };
+        let usage = body.get("usage").map(|usage_obj| TokenUsage {
+            prompt_tokens: usage_obj["prompt_tokens"].as_u64().unwrap_or(0) as u32,
+            completion_tokens: usage_obj["completion_tokens"].as_u64().unwrap_or(0) as u32,
+            total_tokens: usage_obj["total_tokens"].as_u64().unwrap_or(0) as u32,
+        });
 
         Ok(GatewayResponse {
             content,

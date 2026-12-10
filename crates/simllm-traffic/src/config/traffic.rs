@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::prompt::PromptConfig;
 use crate::scenario::ScenarioConfig;
-use crate::user::{PersonaConfig, SessionConfig};
+use crate::user::PersonaConfig;
 
 /// Root configuration for traffic generation
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -55,7 +55,9 @@ impl TrafficConfig {
     }
 
     /// Load configuration from a YAML string
-    pub fn from_str(content: &str) -> Result<Self, ConfigError> {
+    ///
+    /// Also usable via `std::str::FromStr` (`"traffic.yaml".parse::<TrafficConfig>()`).
+    fn from_yaml_str(content: &str) -> Result<Self, ConfigError> {
         let config: Self =
             serde_yaml::from_str(content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         config.validate()?;
@@ -65,6 +67,14 @@ impl TrafficConfig {
     /// Get total concurrent users across all personas
     pub fn total_concurrent_users(&self) -> u32 {
         self.personas.iter().map(|p| p.concurrent_users).sum()
+    }
+}
+
+impl std::str::FromStr for TrafficConfig {
+    type Err = ConfigError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_yaml_str(s)
     }
 }
 
@@ -107,20 +117,16 @@ impl GatewayConfig {
 /// Gateway type enum
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum GatewayType {
     /// LiteLLM proxy gateway
     #[serde(rename = "litellm")]
+    #[default]
     LiteLLM,
     /// Direct connection to SimLLM
     Direct,
     /// Custom gateway (user-provided URL)
     Custom,
-}
-
-impl Default for GatewayType {
-    fn default() -> Self {
-        Self::LiteLLM
-    }
 }
 
 /// Auto-start configuration for local orchestration
@@ -297,7 +303,7 @@ pub enum ModelStrategy {
 }
 
 /// Monitoring configuration
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct MonitoringConfig {
     /// Process metrics collection
     #[serde(default)]
@@ -310,16 +316,6 @@ pub struct MonitoringConfig {
     /// TUI dashboard
     #[serde(default)]
     pub tui: TuiConfig,
-}
-
-impl Default for MonitoringConfig {
-    fn default() -> Self {
-        Self {
-            process_metrics: ProcessMetricsConfig::default(),
-            prometheus: PrometheusConfig::default(),
-            tui: TuiConfig::default(),
-        }
-    }
 }
 
 /// Process metrics configuration
