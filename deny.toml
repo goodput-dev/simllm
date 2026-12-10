@@ -11,6 +11,9 @@ ignore = [
     "RUSTSEC-2025-0057",  # fxhash — unmaintained; transitive via sled (simllm-store). No safe upgrade.
     "RUSTSEC-2024-0384",  # instant — unmaintained; transitive via sled -> parking_lot 0.11. No safe upgrade.
     "RUSTSEC-2024-0436",  # paste — unmaintained; transitive via ratatui (TUI in simllm-bench/traffic). No safe upgrade.
+    "RUSTSEC-2026-0543",  # chrono — unmaintained per RUSTSEC (no replacement published); used directly for wall-clock timestamps across the workspace. Migration to `time` tracked as follow-up.
+    "RUSTSEC-2026-0542",  # humantime — unmaintained; transitive via tracing-subscriber (env-filter formatting). No safe upgrade in the 0.3.x line.
+    "RUSTSEC-2024-0449",  # unsafe-libyaml — unmaintained; transitive via serde_yaml (config parsing). serde_yaml is discontinued; migration tracked alongside bincode -> postcard.
 ]
 
 [licenses]
