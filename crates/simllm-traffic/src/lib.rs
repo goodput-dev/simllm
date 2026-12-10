@@ -14,13 +14,16 @@
 //! # Example
 //!
 //! ```no_run
-//! use simllm_traffic::{TrafficConfig, TrafficCoordinator};
+//! use simllm_traffic::{MetricsCollector, TrafficConfig, TrafficCoordinator};
+//! use simllm_traffic::scenario::get_builtin_scenario;
+//! use std::sync::Arc;
 //!
 //! #[tokio::main]
 //! async fn main() -> anyhow::Result<()> {
 //!     let config = TrafficConfig::from_file("traffic.yaml")?;
-//!     let mut coordinator = TrafficCoordinator::new(config).await?;
-//!     coordinator.run().await?;
+//!     let scenario = get_builtin_scenario("load-spike").expect("built-in scenario");
+//!     let mut coordinator = TrafficCoordinator::new(config, Arc::new(MetricsCollector::new())).await?;
+//!     coordinator.run_scenario(&scenario).await?;
 //!     Ok(())
 //! }
 //! ```
@@ -41,7 +44,7 @@ mod cli;
 pub use config::{GatewayConfig, GatewayType, MonitoringConfig, TrafficConfig};
 pub use engine::{TrafficCoordinator, TrafficWorker};
 pub use gateway::{DirectGateway, Gateway, GatewayError, LiteLLMGateway};
-pub use monitor::{GatewayResponseMetrics, ProcessMetrics, ProcessMonitor};
+pub use monitor::{GatewayResponseMetrics, MetricsCollector, ProcessMetrics, ProcessMonitor};
 pub use orchestrator::{LocalOrchestrator, OrchestratorError};
 pub use prompt::{PromptCategory, PromptRegistry, PromptTemplate, ResolvedPrompt};
 pub use scenario::{ScenarioConfig, ScenarioRunner};
