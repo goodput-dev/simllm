@@ -7,8 +7,8 @@
 
 use axum::response::sse::Event;
 use simllm_core::types::anthropic::{
-    ContentBlockDeltaEvent, ContentBlockStartEvent, ContentBlockStopEvent,
-    MessageDeltaEvent, MessageStartEvent, MessageStopEvent, PingEvent,
+    ContentBlockDeltaEvent, ContentBlockStartEvent, ContentBlockStopEvent, MessageDeltaEvent,
+    MessageStartEvent, MessageStopEvent, PingEvent,
 };
 
 /// Create a message_start event
@@ -76,7 +76,5 @@ pub fn error_event(error_type: &str, message: &str) -> Event {
             "message": message
         }
     });
-    Event::default()
-        .event("error")
-        .data(data.to_string())
+    Event::default().event("error").data(data.to_string())
 }

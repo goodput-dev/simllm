@@ -75,9 +75,7 @@ pub enum VariableValues {
     List(Vec<String>),
 
     /// File containing values (one per line)
-    File {
-        path: String,
-    },
+    File { path: String },
 }
 
 /// Follow-up template for multi-turn conversations

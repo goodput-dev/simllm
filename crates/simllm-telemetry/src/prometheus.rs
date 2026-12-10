@@ -1,4 +1,4 @@
-use metrics::{counter, gauge, histogram, describe_counter, describe_gauge, describe_histogram};
+use metrics::{counter, describe_counter, describe_gauge, describe_histogram, gauge, histogram};
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
 use tracing::info;
 
@@ -15,16 +15,28 @@ pub fn init_prometheus() -> Result<PrometheusHandle, TelemetryError> {
         .map_err(|e| TelemetryError::Prometheus(e.to_string()))?;
 
     // Describe all metrics
-    describe_counter!("simllm_requests_total", "Total number of requests processed");
+    describe_counter!(
+        "simllm_requests_total",
+        "Total number of requests processed"
+    );
     describe_counter!("simllm_tokens_in_total", "Total input tokens processed");
     describe_counter!("simllm_tokens_out_total", "Total output tokens generated");
-    describe_counter!("simllm_cost_usd_total", "Total estimated cost in USD (microdollars)");
+    describe_counter!(
+        "simllm_cost_usd_total",
+        "Total estimated cost in USD (microdollars)"
+    );
     describe_counter!("simllm_errors_total", "Total errors by code");
     describe_counter!("simllm_stream_aborts_total", "Total stream aborts");
 
     describe_histogram!("simllm_ttft_seconds", "Time to first token in seconds");
-    describe_histogram!("simllm_itl_seconds", "Average inter-token latency in seconds");
-    describe_histogram!("simllm_request_duration_seconds", "Total request duration in seconds");
+    describe_histogram!(
+        "simllm_itl_seconds",
+        "Average inter-token latency in seconds"
+    );
+    describe_histogram!(
+        "simllm_request_duration_seconds",
+        "Total request duration in seconds"
+    );
 
     describe_gauge!("simllm_current_rps", "Current requests per second");
     describe_gauge!("simllm_queue_depth", "Current queue depth");
@@ -34,6 +46,10 @@ pub fn init_prometheus() -> Result<PrometheusHandle, TelemetryError> {
 }
 
 /// Record metrics for a completed request
+//
+// The arguments mirror the metric label/value set of a completed request
+// exactly; a params struct would only re-hide the same fields.
+#[allow(clippy::too_many_arguments)]
 pub fn record_request(
     profile: &str,
     bot_type: &str,
@@ -77,14 +93,16 @@ pub fn record_request(
         counter!("simllm_errors_total",
             "profile" => profile.to_string(),
             "code" => code.to_string(),
-        ).increment(1);
+        )
+        .increment(1);
     }
 
     // Stream abort tracking
     if stream_aborted {
         counter!("simllm_stream_aborts_total",
             "profile" => profile.to_string(),
-        ).increment(1);
+        )
+        .increment(1);
     }
 }
 

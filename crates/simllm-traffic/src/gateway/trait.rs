@@ -12,10 +12,7 @@ use crate::user::ChatMessage;
 #[async_trait]
 pub trait Gateway: Send + Sync {
     /// Send a chat completion request (non-streaming)
-    async fn chat_completion(
-        &self,
-        request: ChatRequest,
-    ) -> Result<GatewayResponse, GatewayError>;
+    async fn chat_completion(&self, request: ChatRequest) -> Result<GatewayResponse, GatewayError>;
 
     /// Send a streaming chat completion request
     async fn chat_completion_stream(
@@ -202,7 +199,10 @@ impl GatewayError {
             self,
             GatewayError::Timeout
                 | GatewayError::RateLimited
-                | GatewayError::Http { status: 500..=599, .. }
+                | GatewayError::Http {
+                    status: 500..=599,
+                    ..
+                }
         )
     }
 

@@ -3,7 +3,7 @@
 //! Fits NormalPos parameters (mean, jitter_pct) from samples.
 //! Used when data is approximately normal but clipped at zero.
 
-use super::{FitterError, FitResult};
+use super::{FitResult, FitterError};
 
 /// Fitted NormalPos parameters
 #[derive(Debug, Clone)]
@@ -17,12 +17,12 @@ pub struct NormalPosParams {
 /// Fit positive-clipped normal distribution, returning (mean, jitter_pct)
 ///
 /// Simply computes mean and coefficient of variation from samples.
-pub fn fit_normal_pos(samples: &[f64], min_samples: usize) -> Result<FitResult<NormalPosParams>, FitterError> {
+pub fn fit_normal_pos(
+    samples: &[f64],
+    min_samples: usize,
+) -> Result<FitResult<NormalPosParams>, FitterError> {
     // Filter to positive values only
-    let positive_samples: Vec<f64> = samples.iter()
-        .filter(|&&x| x > 0.0)
-        .copied()
-        .collect();
+    let positive_samples: Vec<f64> = samples.iter().filter(|&&x| x > 0.0).copied().collect();
 
     if positive_samples.len() < min_samples {
         return Err(FitterError::InsufficientSamples(
@@ -43,9 +43,11 @@ pub fn fit_normal_pos(samples: &[f64], min_samples: usize) -> Result<FitResult<N
     }
 
     // Compute standard deviation
-    let variance = positive_samples.iter()
+    let variance = positive_samples
+        .iter()
         .map(|x| (x - mean).powi(2))
-        .sum::<f64>() / n;
+        .sum::<f64>()
+        / n;
     let std_dev = variance.sqrt();
 
     // Jitter percentage = (std_dev / mean) * 100
@@ -74,9 +76,11 @@ fn compute_fit_quality(samples: &[f64], mean: f64, std_dev: f64) -> f64 {
     let n = samples.len() as f64;
 
     // Compute skewness
-    let skewness = samples.iter()
+    let skewness = samples
+        .iter()
         .map(|x| ((x - mean) / std_dev).powi(3))
-        .sum::<f64>() / n;
+        .sum::<f64>()
+        / n;
 
     // Normal distribution has skewness = 0
     // Return absolute skewness as fit quality (lower is better)
@@ -91,9 +95,9 @@ mod tests {
     fn test_fit_normal_pos_basic() {
         // Samples roughly from normal(mean=50, std=10) => jitter = 20%
         let samples = vec![
-            45.0, 48.0, 50.0, 52.0, 55.0, 42.0, 47.0, 51.0, 53.0, 58.0,
-            44.0, 49.0, 50.0, 54.0, 56.0, 43.0, 46.0, 52.0, 55.0, 57.0,
-            41.0, 48.0, 51.0, 53.0, 59.0, 45.0, 47.0, 50.0, 54.0, 60.0,
+            45.0, 48.0, 50.0, 52.0, 55.0, 42.0, 47.0, 51.0, 53.0, 58.0, 44.0, 49.0, 50.0, 54.0,
+            56.0, 43.0, 46.0, 52.0, 55.0, 57.0, 41.0, 48.0, 51.0, 53.0, 59.0, 45.0, 47.0, 50.0,
+            54.0, 60.0,
         ];
 
         let result = fit_normal_pos(&samples, 10).unwrap();
@@ -111,6 +115,9 @@ mod tests {
     fn test_fit_normal_pos_insufficient_samples() {
         let samples = vec![10.0, 20.0, 30.0];
         let result = fit_normal_pos(&samples, 10);
-        assert!(matches!(result, Err(FitterError::InsufficientSamples(3, 10))));
+        assert!(matches!(
+            result,
+            Err(FitterError::InsufficientSamples(3, 10))
+        ));
     }
 }

@@ -3,7 +3,9 @@
 use rand::{Rng, RngExt};
 use std::collections::HashMap;
 
-use super::{builtin, PromptCategory, PromptConfig, PromptDefaults, PromptTemplate, ResolvedPrompt, VariableValues};
+use super::{
+    builtin, PromptCategory, PromptConfig, PromptTemplate, ResolvedPrompt, VariableValues,
+};
 use crate::user::ChatMessage;
 
 /// Registry of all available prompts
@@ -32,11 +34,13 @@ impl PromptRegistry {
 
         // Load from files
         for file_path in &config.files {
-            let content = std::fs::read_to_string(file_path)
-                .map_err(|e| PromptError::LoadError(format!("Failed to read {}: {}", file_path, e)))?;
+            let content = std::fs::read_to_string(file_path).map_err(|e| {
+                PromptError::LoadError(format!("Failed to read {}: {}", file_path, e))
+            })?;
 
-            let file_config: PromptFileConfig = serde_yaml::from_str(&content)
-                .map_err(|e| PromptError::ParseError(format!("Failed to parse {}: {}", file_path, e)))?;
+            let file_config: PromptFileConfig = serde_yaml::from_str(&content).map_err(|e| {
+                PromptError::ParseError(format!("Failed to parse {}: {}", file_path, e))
+            })?;
 
             for category in file_config.categories {
                 registry.register_category(category);
@@ -64,16 +68,13 @@ impl PromptRegistry {
     /// Register a prompt category
     pub fn register_category(&mut self, category: PromptCategory) {
         let total_weight: f64 = category.prompts.iter().map(|p| p.weight).sum();
-        self.category_weights.push((category.name.clone(), total_weight));
+        self.category_weights
+            .push((category.name.clone(), total_weight));
         self.categories.insert(category.name.clone(), category);
     }
 
     /// Select a random prompt from specified categories
-    pub fn select<R: Rng>(
-        &self,
-        rng: &mut R,
-        categories: &[String],
-    ) -> Option<ResolvedPrompt> {
+    pub fn select<R: Rng>(&self, rng: &mut R, categories: &[String]) -> Option<ResolvedPrompt> {
         // Filter to requested categories (or all if empty)
         let available: Vec<&PromptCategory> = if categories.is_empty() {
             self.categories.values().collect()

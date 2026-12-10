@@ -1,9 +1,9 @@
-mod profile;
 mod bot;
+mod profile;
 mod server;
 
-pub use profile::*;
 pub use bot::*;
+pub use profile::*;
 pub use server::*;
 
 use std::path::Path;

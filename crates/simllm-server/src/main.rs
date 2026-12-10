@@ -1,7 +1,10 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use axum::{routing::{get, post}, Router};
+use axum::{
+    routing::{get, post},
+    Router,
+};
 use clap::{Parser, Subcommand};
 use tower_http::trace::TraceLayer;
 use tracing::info;
@@ -10,8 +13,8 @@ use tracing::info;
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use simllm_core::config::load_config;
-use simllm_store::Store;
 use simllm_server::{routes, state::AppState};
+use simllm_store::Store;
 
 #[derive(Parser, Debug)]
 #[command(name = "simllm")]
@@ -101,11 +104,14 @@ async fn main() -> anyhow::Result<()> {
         Some(Commands::Fit(args)) => run_fit(args).await,
         Some(Commands::Proxy(args)) => run_proxy(args).await,
         // Default to serve with default args for backwards compatibility
-        None => run_serve(ServeArgs {
-            config: PathBuf::from("simllm.yaml"),
-            listen: None,
-            storage: None,
-        }).await,
+        None => {
+            run_serve(ServeArgs {
+                config: PathBuf::from("simllm.yaml"),
+                listen: None,
+                storage: None,
+            })
+            .await
+        }
     }
 }
 
@@ -119,10 +125,7 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
     info!("SimLLM starting with config: {:?}", args.config);
 
     // Initialize store
-    let storage_path = args.storage
-        .as_ref()
-        .map(|s| s.as_str())
-        .unwrap_or(&config.storage.path);
+    let storage_path = args.storage.as_deref().unwrap_or(&config.storage.path);
     let store = Store::open(storage_path)?;
     info!("Opened store at: {}", storage_path);
 
@@ -152,10 +155,7 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
         .with_state(state);
 
     // Determine listen address
-    let listen_addr = args.listen
-        .as_ref()
-        .map(|s| s.as_str())
-        .unwrap_or(&config.server.listen);
+    let listen_addr = args.listen.as_deref().unwrap_or(&config.server.listen);
     let addr: SocketAddr = listen_addr.parse()?;
 
     // Start server
@@ -185,12 +185,11 @@ async fn run_bench(args: simllm_bench::BenchArgs) -> anyhow::Result<()> {
     // Initialize basic tracing for bench mode
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive(if args.verbose {
-                    tracing::Level::DEBUG.into()
-                } else {
-                    tracing::Level::INFO.into()
-                })
+            tracing_subscriber::EnvFilter::from_default_env().add_directive(if args.verbose {
+                tracing::Level::DEBUG.into()
+            } else {
+                tracing::Level::INFO.into()
+            }),
         )
         .init();
 
@@ -198,13 +197,13 @@ async fn run_bench(args: simllm_bench::BenchArgs) -> anyhow::Result<()> {
 }
 
 async fn run_fit(args: FitArgs) -> anyhow::Result<()> {
-    use simllm_fitter::{parser, ProfileFitter, FitterConfig, DistributionSelectionMode};
+    use simllm_fitter::{parser, DistributionSelectionMode, FitterConfig, ProfileFitter};
 
     // Initialize tracing
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive(tracing::Level::INFO.into())
+                .add_directive(tracing::Level::INFO.into()),
         )
         .init();
 
@@ -218,7 +217,11 @@ async fn run_fit(args: FitArgs) -> anyhow::Result<()> {
     // Filter by model if specified
     if let Some(model) = &args.model {
         dataset = dataset.filter_by_model(model);
-        info!("Filtered to {} traces for model '{}'", dataset.traces.len(), model);
+        info!(
+            "Filtered to {} traces for model '{}'",
+            dataset.traces.len(),
+            model
+        );
     }
 
     // Create fitter with config
@@ -250,13 +253,13 @@ async fn run_fit(args: FitArgs) -> anyhow::Result<()> {
 }
 
 async fn run_proxy(args: ProxyArgs) -> anyhow::Result<()> {
-    use simllm_proxy::{ProxyConfig, CaptureProxy, config::TraceOutput};
+    use simllm_proxy::{config::TraceOutput, CaptureProxy, ProxyConfig};
 
     // Initialize tracing
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive(tracing::Level::INFO.into())
+                .add_directive(tracing::Level::INFO.into()),
         )
         .init();
 

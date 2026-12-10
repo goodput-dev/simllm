@@ -2,12 +2,11 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::Utc;
 use parking_lot::RwLock;
-use simllm_fitter::trace::{TraceRecord, TraceDataset, TraceMetadata};
+use simllm_fitter::trace::{TraceDataset, TraceMetadata, TraceRecord};
 
 use crate::config::TraceOutput;
 
@@ -63,8 +62,7 @@ impl TraceCollector {
     pub fn flush(&self) -> Result<(), std::io::Error> {
         if let TraceOutput::File(path) = &self.output {
             let dataset = self.to_dataset();
-            let json = serde_json::to_string_pretty(&dataset)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            let json = serde_json::to_string_pretty(&dataset).map_err(std::io::Error::other)?;
 
             let mut file = File::create(path)?;
             file.write_all(json.as_bytes())?;
@@ -154,7 +152,8 @@ impl TraceBuilder {
     pub fn build(self) -> TraceRecord {
         let total_latency_ms = self.start_time.elapsed().as_secs_f64() * 1000.0;
 
-        let ttft_ms = self.first_token_time
+        let ttft_ms = self
+            .first_token_time
             .map(|t| t.duration_since(self.start_time).as_secs_f64() * 1000.0);
 
         TraceRecord {

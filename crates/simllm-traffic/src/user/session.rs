@@ -4,7 +4,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
-use super::{ContextMode, PersonaConfig, SessionConfig};
+use super::{ContextMode, PersonaConfig};
 
 /// Active user session state
 #[derive(Debug, Clone)]
@@ -60,11 +60,7 @@ impl UserSession {
 
         // Check timeout
         let timeout = std::time::Duration::from_secs(self.timeout_secs);
-        if self.last_activity.elapsed() > timeout {
-            return true;
-        }
-
-        false
+        self.last_activity.elapsed() > timeout
     }
 
     /// Record a turn in the session
@@ -163,6 +159,7 @@ impl ChatMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::user::SessionConfig;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
     use simllm_core::Distribution;

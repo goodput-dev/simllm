@@ -22,3 +22,10 @@ anyhow = { workspace = true }
 
 # Tracing
 tracing = { workspace = true }
+
+[dev-dependencies]
+# Used in profile.rs tests via uuid::Uuid::new_v4(); declared here only, since
+# the dependency is absent from the lib (fixes the pre-existing test compile
+# break on main).
+uuid = { workspace = true }
+

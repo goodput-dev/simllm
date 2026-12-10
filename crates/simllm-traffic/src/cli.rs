@@ -119,9 +119,7 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         config.scenario.clone()
     };
 
-    let scenario = scenario.get_or_insert_with(|| {
-        get_builtin_scenario("steady-state").unwrap()
-    });
+    let scenario = scenario.get_or_insert_with(|| get_builtin_scenario("steady-state").unwrap());
 
     // Override duration if provided via CLI
     if let Some(ref duration_str) = cli.duration {
@@ -233,7 +231,8 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
             let metrics = collector.get_response_metrics();
             tracing::info!(
                 rps = metrics.rps,
-                success_rate = (metrics.success_count as f64 / metrics.request_count.max(1) as f64) * 100.0,
+                success_rate =
+                    (metrics.success_count as f64 / metrics.request_count.max(1) as f64) * 100.0,
                 latency_p50 = metrics.latency_p50_ms,
                 latency_p95 = metrics.latency_p95_ms,
                 "Traffic stats"
@@ -288,17 +287,24 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
 
     println!("\n=== Final Results ===");
     println!("Total Requests: {}", metrics.request_count);
-    println!("Successful: {} ({:.1}%)", metrics.success_count,
-        (metrics.success_count as f64 / metrics.request_count.max(1) as f64) * 100.0);
+    println!(
+        "Successful: {} ({:.1}%)",
+        metrics.success_count,
+        (metrics.success_count as f64 / metrics.request_count.max(1) as f64) * 100.0
+    );
     println!("Errors: {}", metrics.error_count);
     println!("Average RPS: {:.1}", metrics.rps);
-    println!("Latency p50: {}, p95: {}, p99: {}",
+    println!(
+        "Latency p50: {}, p95: {}, p99: {}",
         fmt_latency(metrics.latency_p50_ms),
         fmt_latency(metrics.latency_p95_ms),
-        fmt_latency(metrics.latency_p99_ms));
-    println!("TTFT p50: {}, p95: {}",
+        fmt_latency(metrics.latency_p99_ms)
+    );
+    println!(
+        "TTFT p50: {}, p95: {}",
         fmt_latency(metrics.ttft_p50_ms),
-        fmt_latency(metrics.ttft_p95_ms));
+        fmt_latency(metrics.ttft_p95_ms)
+    );
 
     Ok(())
 }

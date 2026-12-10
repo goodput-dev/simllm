@@ -11,17 +11,17 @@ use axum::{
     },
 };
 use futures_util::{Stream, StreamExt};
-use tracing::{info, warn, instrument, Span};
+use tracing::{info, instrument, warn, Span};
 
 use simllm_core::types::{
-    ChatCompletionRequest, ChatCompletionResponse, ChatCompletionChunk, ErrorResponse,
+    ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, ErrorResponse,
 };
-use simllm_generator::{TokenStreamGenerator, GeneratorError};
-use simllm_telemetry::{record_request, inc_active_requests, dec_active_requests};
+use simllm_generator::{GeneratorError, TokenStreamGenerator};
+use simllm_telemetry::{dec_active_requests, inc_active_requests, record_request};
 
-use crate::state::AppState;
 use crate::middleware::load_tracker::RequestGuard;
 use crate::sse;
+use crate::state::AppState;
 
 /// POST /v1/chat/completions
 #[instrument(
@@ -52,7 +52,8 @@ pub async fn chat_completions(
     let current_rps = state.current_rps();
 
     // Find profile (use model name or default to first profile)
-    let profile = state.get_profile(&request.model)
+    let profile = state
+        .get_profile(&request.model)
         .or_else(|| state.get_default_profile());
 
     let profile = match profile {
@@ -65,7 +66,8 @@ pub async fn chat_completions(
                     "Model '{}' not found",
                     request.model
                 ))),
-            ).into_response();
+            )
+                .into_response();
         }
     };
 
@@ -85,10 +87,11 @@ pub async fn chat_completions(
     span.record("bot_type", &bot.name);
 
     // Calculate tokens
-    let input_tokens = request.estimate_input_tokens()
-        + profile.tokens.input_overhead_tokens;
+    let input_tokens = request.estimate_input_tokens() + profile.tokens.input_overhead_tokens;
     let mut generator = TokenStreamGenerator::new(seed, profile.clone(), current_rps);
-    let output_tokens = request.max_tokens.unwrap_or_else(|| generator.sample_output_tokens());
+    let output_tokens = request
+        .max_tokens
+        .unwrap_or_else(|| generator.sample_output_tokens());
 
     span.record("input_tokens", input_tokens);
     span.record("output_tokens", output_tokens);
@@ -146,7 +149,8 @@ pub async fn chat_completions(
                 span.record("itl_ms_avg", itl_avg);
 
                 // Calculate cost if pricing is configured
-                let cost_usd = profile.pricing
+                let cost_usd = profile
+                    .pricing
                     .as_ref()
                     .map(|p| p.calculate_cost(input_tokens, output_tokens))
                     .unwrap_or(0.0);
@@ -200,6 +204,9 @@ pub async fn chat_completions(
     }
 }
 
+// Args are the fixed SSE event context (request id, profile, bot type,
+// model, params, latency); a params struct would only re-name them.
+#[allow(clippy::too_many_arguments)]
 fn generate_sse_stream(
     request_id: String,
     profile: String,
@@ -343,15 +350,27 @@ fn error_to_response(error: GeneratorError, request_id: &str) -> Response {
     match error {
         GeneratorError::RateLimit => {
             warn!(request_id = %request_id, "Rate limit triggered");
-            (StatusCode::TOO_MANY_REQUESTS, Json(ErrorResponse::rate_limit())).into_response()
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(ErrorResponse::rate_limit()),
+            )
+                .into_response()
         }
         GeneratorError::ServerError => {
             warn!(request_id = %request_id, "Server error triggered");
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse::server_error())).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse::server_error()),
+            )
+                .into_response()
         }
         GeneratorError::Timeout => {
             warn!(request_id = %request_id, "Timeout triggered");
-            (StatusCode::GATEWAY_TIMEOUT, Json(ErrorResponse::server_error())).into_response()
+            (
+                StatusCode::GATEWAY_TIMEOUT,
+                Json(ErrorResponse::server_error()),
+            )
+                .into_response()
         }
         GeneratorError::Refusal => {
             info!(request_id = %request_id, "Refusal triggered");
@@ -378,7 +397,11 @@ fn error_to_response(error: GeneratorError, request_id: &str) -> Response {
         }
         GeneratorError::StreamAborted { .. } => {
             // Stream aborted is handled in the stream, shouldn't reach here
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse::server_error())).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse::server_error()),
+            )
+                .into_response()
         }
     }
 }

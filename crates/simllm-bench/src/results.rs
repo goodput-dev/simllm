@@ -78,7 +78,9 @@ impl BenchmarkResults {
             }
 
             // Record total latency
-            let _ = self.latency_histogram.record(result.total_latency_ms * 1000);
+            let _ = self
+                .latency_histogram
+                .record(result.total_latency_ms * 1000);
 
             // Record tokens
             let _ = self.tokens_histogram.record(result.tokens_received as u64);
@@ -180,8 +182,16 @@ impl BenchmarkResults {
 
         summary.push_str(&format!("Duration: {}s\n", duration_secs));
         summary.push_str(&format!("Total Requests: {}\n", self.total_requests()));
-        summary.push_str(&format!("  Successful: {} ({:.1}%)\n", self.success_count, self.success_rate()));
-        summary.push_str(&format!("  Failed: {} ({:.1}%)\n", self.failure_count, 100.0 - self.success_rate()));
+        summary.push_str(&format!(
+            "  Successful: {} ({:.1}%)\n",
+            self.success_count,
+            self.success_rate()
+        ));
+        summary.push_str(&format!(
+            "  Failed: {} ({:.1}%)\n",
+            self.failure_count,
+            100.0 - self.success_rate()
+        ));
         summary.push_str(&format!("Average RPS: {:.1}\n\n", self.average_rps()));
 
         summary.push_str("TTFT Latency:\n");
@@ -192,7 +202,10 @@ impl BenchmarkResults {
         summary.push_str("Total Latency:\n");
         summary.push_str(&format!("  p50: {:.0}ms\n", self.latency_percentile(50.0)));
         summary.push_str(&format!("  p95: {:.0}ms\n", self.latency_percentile(95.0)));
-        summary.push_str(&format!("  p99: {:.0}ms\n\n", self.latency_percentile(99.0)));
+        summary.push_str(&format!(
+            "  p99: {:.0}ms\n\n",
+            self.latency_percentile(99.0)
+        ));
 
         summary.push_str("Tokens per Response:\n");
         summary.push_str(&format!("  p50: {}\n", self.tokens_percentile(50.0)));

@@ -19,7 +19,6 @@ use ratatui::{
 };
 
 use crate::monitor::{GatewayResponseMetrics, MetricsCollector, ProcessMetrics};
-use crate::scenario::ScenarioRunner;
 
 /// TUI application state
 pub struct TuiApp {
@@ -116,12 +115,12 @@ impl TuiApp {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3),  // Header
-                Constraint::Length(3),  // Progress
-                Constraint::Min(10),    // Main content
-                Constraint::Length(3),  // RPS history
-                Constraint::Length(3),  // Errors
-                Constraint::Length(1),  // Footer
+                Constraint::Length(3), // Header
+                Constraint::Length(3), // Progress
+                Constraint::Min(10),   // Main content
+                Constraint::Length(3), // RPS history
+                Constraint::Length(3), // Errors
+                Constraint::Length(1), // Footer
             ])
             .split(size);
 
@@ -173,11 +172,19 @@ impl TuiApp {
         );
 
         let header = Paragraph::new(Line::from(vec![
-            Span::styled("SimLLM Traffic Demo", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "SimLLM Traffic Demo",
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::raw(" | "),
             Span::raw(format!("Scenario: {}", self.scenario_name)),
             Span::raw(" | "),
-            Span::styled(format!("{} / {}", elapsed_str, total_str), Style::default().fg(Color::Yellow)),
+            Span::styled(
+                format!("{} / {}", elapsed_str, total_str),
+                Style::default().fg(Color::Yellow),
+            ),
         ]))
         .block(Block::default().borders(Borders::ALL));
 
@@ -236,8 +243,14 @@ impl TuiApp {
         };
 
         let text = vec![
-            Line::from(format!("RPS: {:.1}  Users: {}", metrics.rps, self.total_users)),
-            Line::from(format!("In-flight: {}  Success: {:.1}%", in_flight, success_rate)),
+            Line::from(format!(
+                "RPS: {:.1}  Users: {}",
+                metrics.rps, self.total_users
+            )),
+            Line::from(format!(
+                "In-flight: {}  Success: {:.1}%",
+                in_flight, success_rate
+            )),
             Line::from(format!("Total: {}", metrics.request_count)),
             Line::from(""),
             Line::from(ttft_line),
@@ -245,8 +258,11 @@ impl TuiApp {
             Line::from(format!("Tokens/s: {:.0}", metrics.tokens_per_second)),
         ];
 
-        let paragraph = Paragraph::new(text)
-            .block(Block::default().title("Traffic Stats").borders(Borders::ALL));
+        let paragraph = Paragraph::new(text).block(
+            Block::default()
+                .title("Traffic Stats")
+                .borders(Borders::ALL),
+        );
 
         frame.render_widget(paragraph, area);
     }
@@ -330,8 +346,14 @@ impl TuiApp {
                 Line::from(format!("CPU: {:.1}%", pm.cpu_pct)),
                 Line::from(format!("Threads: {}  FDs: {}", pm.num_threads, pm.num_fds)),
                 Line::from(""),
-                Line::from(format!("Resp p50: {}", format_latency(response_metrics.latency_p50_ms))),
-                Line::from(format!("Resp p95: {}", format_latency(response_metrics.latency_p95_ms))),
+                Line::from(format!(
+                    "Resp p50: {}",
+                    format_latency(response_metrics.latency_p50_ms)
+                )),
+                Line::from(format!(
+                    "Resp p95: {}",
+                    format_latency(response_metrics.latency_p95_ms)
+                )),
             ]
         } else {
             vec![
@@ -340,13 +362,22 @@ impl TuiApp {
                 Line::from("CPU: --"),
                 Line::from("Threads: --  FDs: --"),
                 Line::from(""),
-                Line::from(format!("Resp p50: {}", format_latency(response_metrics.latency_p50_ms))),
-                Line::from(format!("Resp p95: {}", format_latency(response_metrics.latency_p95_ms))),
+                Line::from(format!(
+                    "Resp p50: {}",
+                    format_latency(response_metrics.latency_p50_ms)
+                )),
+                Line::from(format!(
+                    "Resp p95: {}",
+                    format_latency(response_metrics.latency_p95_ms)
+                )),
             ]
         };
 
-        let paragraph = Paragraph::new(text)
-            .block(Block::default().title("Gateway (LiteLLM)").borders(Borders::ALL));
+        let paragraph = Paragraph::new(text).block(
+            Block::default()
+                .title("Gateway (LiteLLM)")
+                .borders(Borders::ALL),
+        );
 
         frame.render_widget(paragraph, area);
     }
@@ -373,8 +404,8 @@ impl TuiApp {
             error_text.join("  |  ")
         };
 
-        let paragraph = Paragraph::new(text)
-            .block(Block::default().title("Errors").borders(Borders::ALL));
+        let paragraph =
+            Paragraph::new(text).block(Block::default().title("Errors").borders(Borders::ALL));
 
         frame.render_widget(paragraph, area);
     }

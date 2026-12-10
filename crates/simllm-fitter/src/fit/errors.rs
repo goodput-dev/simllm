@@ -1,7 +1,7 @@
 //! Error rate fitting from traces
 
 use crate::trace::TraceRecord;
-use simllm_core::config::{ErrorsConfig, HttpErrorsConfig, ErrorWithDrift};
+use simllm_core::config::{ErrorWithDrift, ErrorsConfig, HttpErrorsConfig};
 
 /// Fitted error rates
 #[derive(Debug, Clone)]
@@ -26,17 +26,14 @@ pub fn fit_error_rates(traces: &[TraceRecord]) -> ErrorRates {
 
     let total = traces.len() as f64;
 
-    let rate_limit_count = traces.iter()
-        .filter(|t| t.status_code == Some(429))
+    let rate_limit_count = traces.iter().filter(|t| t.status_code == Some(429)).count() as f64;
+
+    let server_error_count = traces
+        .iter()
+        .filter(|t| matches!(t.status_code, Some(code) if (500..600).contains(&code)))
         .count() as f64;
 
-    let server_error_count = traces.iter()
-        .filter(|t| matches!(t.status_code, Some(code) if code >= 500 && code < 600))
-        .count() as f64;
-
-    let total_error_count = traces.iter()
-        .filter(|t| !t.is_success())
-        .count() as f64;
+    let total_error_count = traces.iter().filter(|t| !t.is_success()).count() as f64;
 
     ErrorRates {
         rate_limit_rate: rate_limit_count / total,
@@ -93,7 +90,11 @@ mod tests {
             input_tokens: Some(100),
             output_tokens: Some(50),
             status_code: Some(status_code),
-            error: if status_code != 200 { Some("error".to_string()) } else { None },
+            error: if status_code != 200 {
+                Some("error".to_string())
+            } else {
+                None
+            },
             stream: false,
         }
     }

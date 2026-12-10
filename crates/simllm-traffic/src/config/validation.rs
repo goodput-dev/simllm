@@ -103,9 +103,12 @@ gateway:
   url: http://localhost:8080
 personas: []
 "#;
-        let result = TrafficConfig::from_str(config_str);
+        let result: Result<TrafficConfig, _> = config_str.parse();
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("At least one persona"));
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("At least one persona"));
     }
 
     #[test]
@@ -122,7 +125,7 @@ personas:
         type: fixed
         seconds: 1.0
 "#;
-        let result = TrafficConfig::from_str(config_str);
+        let result: Result<TrafficConfig, _> = config_str.parse();
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("url"));
     }

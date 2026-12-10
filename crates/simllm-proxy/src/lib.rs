@@ -9,9 +9,9 @@
 //! - Token counting
 //! - Trace recording for offline fitting
 
+pub mod capture;
 pub mod config;
 pub mod proxy;
-pub mod capture;
 
 pub use config::ProxyConfig;
 pub use proxy::CaptureProxy;

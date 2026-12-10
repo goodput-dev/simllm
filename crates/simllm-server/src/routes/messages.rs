@@ -15,17 +15,15 @@ use axum::{
     },
 };
 use futures_util::{Stream, StreamExt};
-use tracing::{info, warn, instrument, Span};
+use tracing::{info, instrument, warn, Span};
 
-use simllm_core::types::anthropic::{
-    MessagesRequest, MessagesResponse, AnthropicErrorResponse,
-};
-use simllm_generator::{TokenStreamGenerator, GeneratorError};
-use simllm_telemetry::{record_request, inc_active_requests, dec_active_requests};
+use simllm_core::types::anthropic::{AnthropicErrorResponse, MessagesRequest, MessagesResponse};
+use simllm_generator::{GeneratorError, TokenStreamGenerator};
+use simllm_telemetry::{dec_active_requests, inc_active_requests, record_request};
 
-use crate::state::AppState;
 use crate::middleware::load_tracker::RequestGuard;
 use crate::sse::anthropic as sse_anthropic;
+use crate::state::AppState;
 
 /// POST /v1/messages
 #[instrument(
@@ -56,7 +54,8 @@ pub async fn messages(
     let current_rps = state.current_rps();
 
     // Find profile (use model name or default to first profile)
-    let profile = state.get_profile(&request.model)
+    let profile = state
+        .get_profile(&request.model)
         .or_else(|| state.get_default_profile());
 
     let profile = match profile {
@@ -69,7 +68,8 @@ pub async fn messages(
                     "Model '{}' not found",
                     request.model
                 ))),
-            ).into_response();
+            )
+                .into_response();
         }
     };
 
@@ -89,15 +89,11 @@ pub async fn messages(
     span.record("bot_type", &bot.name);
 
     // Calculate tokens
-    let input_tokens = request.estimate_input_tokens()
-        + profile.tokens.input_overhead_tokens;
+    let input_tokens = request.estimate_input_tokens() + profile.tokens.input_overhead_tokens;
     let mut generator = TokenStreamGenerator::new(seed, profile.clone(), current_rps);
 
     // Claude API requires max_tokens
-    let output_tokens = std::cmp::min(
-        request.max_tokens,
-        generator.sample_output_tokens(),
-    );
+    let output_tokens = std::cmp::min(request.max_tokens, generator.sample_output_tokens());
 
     span.record("input_tokens", input_tokens);
     span.record("output_tokens", output_tokens);
@@ -157,7 +153,8 @@ pub async fn messages(
                 span.record("itl_ms_avg", itl_avg);
 
                 // Calculate cost if pricing is configured
-                let cost_usd = profile.pricing
+                let cost_usd = profile
+                    .pricing
                     .as_ref()
                     .map(|p| p.calculate_cost(input_tokens, output_tokens))
                     .unwrap_or(0.0);
@@ -211,6 +208,9 @@ pub async fn messages(
     }
 }
 
+// Args are the fixed SSE event context (request id, profile, bot type,
+// model, params, latency); a params struct would only re-name them.
+#[allow(clippy::too_many_arguments)]
 fn generate_anthropic_sse_stream(
     request_id: String,
     profile: String,
@@ -347,16 +347,28 @@ fn error_to_response(error: GeneratorError, request_id: &str, model: &str) -> Re
     match error {
         GeneratorError::RateLimit => {
             warn!(request_id = %request_id, "Rate limit triggered");
-            (StatusCode::TOO_MANY_REQUESTS, Json(AnthropicErrorResponse::rate_limit())).into_response()
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(AnthropicErrorResponse::rate_limit()),
+            )
+                .into_response()
         }
         GeneratorError::ServerError => {
             warn!(request_id = %request_id, "Server error triggered");
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(AnthropicErrorResponse::api_error())).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(AnthropicErrorResponse::api_error()),
+            )
+                .into_response()
         }
         GeneratorError::Timeout => {
             warn!(request_id = %request_id, "Timeout triggered");
             // Claude uses 529 for overloaded
-            (StatusCode::from_u16(529).unwrap_or(StatusCode::SERVICE_UNAVAILABLE), Json(AnthropicErrorResponse::overloaded())).into_response()
+            (
+                StatusCode::from_u16(529).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+                Json(AnthropicErrorResponse::overloaded()),
+            )
+                .into_response()
         }
         GeneratorError::Refusal => {
             info!(request_id = %request_id, "Refusal triggered");
@@ -381,8 +393,10 @@ fn error_to_response(error: GeneratorError, request_id: &str, model: &str) -> Re
             );
             Json(response).into_response()
         }
-        GeneratorError::StreamAborted { .. } => {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(AnthropicErrorResponse::api_error())).into_response()
-        }
+        GeneratorError::StreamAborted { .. } => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AnthropicErrorResponse::api_error()),
+        )
+            .into_response(),
     }
 }

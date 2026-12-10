@@ -1,9 +1,9 @@
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
 use arc_swap::ArcSwap;
 use parking_lot::RwLock;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Sliding window RPS tracker
 pub struct LoadTracker {

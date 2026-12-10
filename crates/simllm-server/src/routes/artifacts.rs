@@ -40,7 +40,12 @@ pub struct ModelInfo {
 
 /// GET /artifacts/summary - Get test summary
 pub async fn artifacts_summary(State(state): State<AppState>) -> Response {
-    let profiles: Vec<String> = state.profiles.load().iter().map(|p| p.name.clone()).collect();
+    let profiles: Vec<String> = state
+        .profiles
+        .load()
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
 
     let summary = SummaryResponse {
         total_requests: 0, // Would be tracked in store
@@ -66,7 +71,9 @@ pub async fn artifacts_load(State(state): State<AppState>) -> Response {
 
 /// GET /artifacts/models - Get configured models info
 pub async fn artifacts_models(State(state): State<AppState>) -> Response {
-    let models: Vec<ModelInfo> = state.profiles.load()
+    let models: Vec<ModelInfo> = state
+        .profiles
+        .load()
         .iter()
         .map(|p| ModelInfo {
             name: p.name.clone(),
@@ -86,7 +93,9 @@ pub async fn artifacts_bots(State(state): State<AppState>) -> Response {
         weight: f64,
     }
 
-    let bots: Vec<BotInfo> = state.bots.load()
+    let bots: Vec<BotInfo> = state
+        .bots
+        .load()
         .iter()
         .map(|b| BotInfo {
             name: b.name.clone(),
@@ -115,8 +124,18 @@ pub async fn artifacts_config(State(state): State<AppState>) -> Response {
         storage_path: config.storage.path.clone(),
         profile_count: config.profiles.len(),
         bot_count: config.bots.len(),
-        otel_enabled: config.observability.otel.as_ref().map(|o| o.enabled).unwrap_or(false),
-        prometheus_enabled: config.observability.prometheus.as_ref().map(|p| p.enabled).unwrap_or(false),
+        otel_enabled: config
+            .observability
+            .otel
+            .as_ref()
+            .map(|o| o.enabled)
+            .unwrap_or(false),
+        prometheus_enabled: config
+            .observability
+            .prometheus
+            .as_ref()
+            .map(|p| p.enabled)
+            .unwrap_or(false),
     };
 
     Json(summary).into_response()

@@ -1,15 +1,15 @@
 //! Traffic worker - simulates a single user.
 
 use futures_util::StreamExt;
-use rand::SeedableRng;
 use rand::RngExt;
+use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 
 use crate::config::ModelSelectionConfig;
-use crate::gateway::{ChatRequest, Gateway, GatewayError, StreamChunk};
+use crate::gateway::{ChatRequest, Gateway};
 use crate::monitor::MetricsCollector;
 use crate::prompt::{PromptRegistry, ResolvedPrompt};
 use crate::user::{ChatMessage, PersonaConfig, ThinkTimeConfig, UserSession};
@@ -67,6 +67,10 @@ pub struct TrafficWorker {
 
 impl TrafficWorker {
     /// Create a new traffic worker
+    //
+    // Args are the fixed per-worker wiring (id, seed, persona, gateway,
+    // registry, channels, metrics); a params struct would only re-name them.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: u32,
         seed: u64,
@@ -135,9 +139,11 @@ impl TrafficWorker {
             // Update session if successful
             if result.success {
                 if let Some(ref mut session) = self.session {
-                    let user_msg = prompt.messages.last().cloned().unwrap_or_else(|| {
-                        ChatMessage::user("...")
-                    });
+                    let user_msg = prompt
+                        .messages
+                        .last()
+                        .cloned()
+                        .unwrap_or_else(|| ChatMessage::user("..."));
                     let assistant_msg = ChatMessage::assistant("...");
                     session.record_turn(user_msg, assistant_msg);
                 }
@@ -157,10 +163,12 @@ impl TrafficWorker {
     }
 
     fn ensure_session(&mut self) {
-        use rand::Rng;
-
         let should_new_session = self.session.is_none()
-            || self.session.as_ref().map(|s| s.should_end()).unwrap_or(true)
+            || self
+                .session
+                .as_ref()
+                .map(|s| s.should_end())
+                .unwrap_or(true)
             || self.rng.random::<f64>() < self.persona.session.new_session_probability;
 
         if should_new_session {
@@ -186,8 +194,6 @@ impl TrafficWorker {
     }
 
     fn select_model(&mut self) -> String {
-        use rand::Rng;
-
         // Check persona preferences first
         if let Some(ref prefs) = self.persona.model_preferences {
             let total_weight: f64 = prefs.models.iter().map(|m| m.weight).sum();
@@ -257,7 +263,8 @@ impl TrafficWorker {
                     match chunk_result {
                         Ok(chunk) => {
                             if chunk.is_first && ttft_ms.is_none() {
-                                ttft_ms = Some(response.started_at.elapsed().as_secs_f64() * 1000.0);
+                                ttft_ms =
+                                    Some(response.started_at.elapsed().as_secs_f64() * 1000.0);
                                 tracing::trace!(
                                     worker_id = self.id,
                                     ttft_ms = ttft_ms,
@@ -333,8 +340,6 @@ impl TrafficWorker {
     }
 
     fn calculate_think_time(&self, result: &RequestResult) -> Duration {
-        use rand::Rng;
-
         match &self.persona.behavior.think_time {
             ThinkTimeConfig::Fixed { seconds } => Duration::from_secs_f64(*seconds),
 

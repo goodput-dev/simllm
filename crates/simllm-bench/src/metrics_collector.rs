@@ -114,33 +114,30 @@ impl MetricsCollector {
     fn parse_metrics(&self, data: &serde_json::Value) -> SimLLMMetrics {
         SimLLMMetrics {
             timestamp: chrono::Utc::now(),
-            total_requests: data.get("total_requests")
+            total_requests: data
+                .get("total_requests")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0),
-            active_requests: data.get("active_requests")
+            active_requests: data
+                .get("active_requests")
                 .and_then(|v| v.as_u64())
                 .map(|v| v as u32)
                 .unwrap_or(0),
-            completed_requests: data.get("completed_requests")
+            completed_requests: data
+                .get("completed_requests")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0),
-            failed_requests: data.get("failed_requests")
+            failed_requests: data
+                .get("failed_requests")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0),
-            ttft_p50_ms: data.get("ttft_p50_ms")
-                .and_then(|v| v.as_f64()),
-            ttft_p95_ms: data.get("ttft_p95_ms")
-                .and_then(|v| v.as_f64()),
-            ttft_p99_ms: data.get("ttft_p99_ms")
-                .and_then(|v| v.as_f64()),
-            total_latency_p50_ms: data.get("total_latency_p50_ms")
-                .and_then(|v| v.as_f64()),
-            total_latency_p95_ms: data.get("total_latency_p95_ms")
-                .and_then(|v| v.as_f64()),
-            total_latency_p99_ms: data.get("total_latency_p99_ms")
-                .and_then(|v| v.as_f64()),
-            tokens_per_second: data.get("tokens_per_second")
-                .and_then(|v| v.as_f64()),
+            ttft_p50_ms: data.get("ttft_p50_ms").and_then(|v| v.as_f64()),
+            ttft_p95_ms: data.get("ttft_p95_ms").and_then(|v| v.as_f64()),
+            ttft_p99_ms: data.get("ttft_p99_ms").and_then(|v| v.as_f64()),
+            total_latency_p50_ms: data.get("total_latency_p50_ms").and_then(|v| v.as_f64()),
+            total_latency_p95_ms: data.get("total_latency_p95_ms").and_then(|v| v.as_f64()),
+            total_latency_p99_ms: data.get("total_latency_p99_ms").and_then(|v| v.as_f64()),
+            tokens_per_second: data.get("tokens_per_second").and_then(|v| v.as_f64()),
         }
     }
 }

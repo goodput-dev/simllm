@@ -1,6 +1,5 @@
 //! Scenario runner.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
@@ -11,7 +10,10 @@ pub struct ScenarioRunner {
     config: ScenarioConfig,
     started_at: Option<Instant>,
     current_phase_idx: usize,
-    shutdown_rx: watch::Receiver<bool>,
+    /// Kept alongside the coordinator's shutdown channel for API symmetry;
+    /// shutdown is currently observed by the coordinator loop directly
+    /// (see TrafficCoordinator::run_scenario).
+    _shutdown_rx: watch::Receiver<bool>,
 }
 
 impl ScenarioRunner {
@@ -21,13 +23,16 @@ impl ScenarioRunner {
             config,
             started_at: None,
             current_phase_idx: 0,
-            shutdown_rx,
+            _shutdown_rx: shutdown_rx,
         }
     }
 
     /// Get total duration
     pub fn total_duration(&self) -> Duration {
-        self.config.duration.to_duration().unwrap_or(Duration::from_secs(60))
+        self.config
+            .duration
+            .to_duration()
+            .unwrap_or(Duration::from_secs(60))
     }
 
     /// Get warmup duration
@@ -55,7 +60,9 @@ impl ScenarioRunner {
 
     /// Get elapsed time since start
     pub fn elapsed(&self) -> Duration {
-        self.started_at.map(|s| s.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|s| s.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     /// Check if scenario is complete
@@ -84,7 +91,12 @@ impl ScenarioRunner {
         if self.elapsed() < self.warmup_duration() {
             // Ramp up during warmup
             let progress = self.elapsed().as_secs_f64() / self.warmup_duration().as_secs_f64();
-            let base_rps = self.config.phases.first().and_then(|p| p.target_rps).unwrap_or(10.0);
+            let base_rps = self
+                .config
+                .phases
+                .first()
+                .and_then(|p| p.target_rps)
+                .unwrap_or(10.0);
             Some(base_rps * progress)
         } else {
             self.config

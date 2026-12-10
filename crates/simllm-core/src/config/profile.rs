@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::distribution::Distribution;
 use super::ConfigError;
+use crate::distribution::Distribution;
 
 /// Complete provider profile configuration
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -230,8 +230,16 @@ mod tests {
     #[test]
     fn test_interpolate_drift() {
         let points = vec![
-            DriftPoint { at: 0.0, add_ms: Some(0.0), prob_add: None },
-            DriftPoint { at: 200.0, add_ms: Some(1200.0), prob_add: None },
+            DriftPoint {
+                at: 0.0,
+                add_ms: Some(0.0),
+                prob_add: None,
+            },
+            DriftPoint {
+                at: 200.0,
+                add_ms: Some(1200.0),
+                prob_add: None,
+            },
         ];
 
         assert_eq!(interpolate_drift(&points, 0.0), 0.0);

@@ -3,11 +3,11 @@
 //! This crate provides the `simllm bench` subcommand functionality for
 //! benchmarking LLM gateways against SimLLM's synthetic provider.
 
-pub mod orchestrator;
 pub mod load_generator;
 pub mod metrics_collector;
-pub mod results;
+pub mod orchestrator;
 pub mod profiles;
+pub mod results;
 pub mod tui;
 
 use std::path::PathBuf;
@@ -229,10 +229,8 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
     let load_generator = load_generator::LoadGenerator::new(load_gen_config);
 
     // Create metrics collector
-    let metrics_collector = metrics_collector::MetricsCollector::new(
-        simllm_url.to_string(),
-        Duration::from_secs(1),
-    );
+    let metrics_collector =
+        metrics_collector::MetricsCollector::new(simllm_url.to_string(), Duration::from_secs(1));
 
     // Run benchmark
     let results = if config.no_tui {
@@ -246,7 +244,8 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
             metrics_rx,
             shutdown_tx,
             config.duration,
-        ).await?
+        )
+        .await?
     } else {
         // TUI mode
         tui::run_tui(
@@ -258,7 +257,8 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
             metrics_rx,
             shutdown_tx,
             config.clone(),
-        ).await?
+        )
+        .await?
     };
 
     // Print final results
@@ -275,13 +275,20 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
         tracing::info!("Stopping containers...");
         orchestrator.stop().await?;
     } else {
-        println!("\nContainers left running. Stop with: docker compose -p {} down", config.project_name);
+        println!(
+            "\nContainers left running. Stop with: docker compose -p {} down",
+            config.project_name
+        );
     }
 
     Ok(())
 }
 
 /// Run benchmark in text mode (no TUI)
+//
+// Args are the fixed wiring of the text-mode run (generator, collectors,
+// channels, shutdown, config); a params struct would only re-name them.
+#[allow(clippy::too_many_arguments)]
 async fn run_text_mode(
     load_generator: load_generator::LoadGenerator,
     metrics_collector: metrics_collector::MetricsCollector,
@@ -306,9 +313,8 @@ async fn run_text_mode(
 
     // Spawn metrics collector
     let shutdown_rx = shutdown_tx.subscribe();
-    let metrics_handle = tokio::spawn(async move {
-        metrics_collector.run(metrics_tx, shutdown_rx).await
-    });
+    let metrics_handle =
+        tokio::spawn(async move { metrics_collector.run(metrics_tx, shutdown_rx).await });
 
     // Progress display
     let progress_handle = tokio::spawn({
@@ -322,7 +328,12 @@ async fn run_text_mode(
                 interval.tick().await;
                 let elapsed = start.elapsed();
                 let progress = (elapsed.as_secs_f64() / duration.as_secs_f64() * 100.0).min(100.0);
-                print!("\rProgress: {:.0}% ({:.0}s / {:.0}s)", progress, elapsed.as_secs_f64(), duration.as_secs_f64());
+                print!(
+                    "\rProgress: {:.0}% ({:.0}s / {:.0}s)",
+                    progress,
+                    elapsed.as_secs_f64(),
+                    duration.as_secs_f64()
+                );
                 std::io::stdout().flush().ok();
             }
         }

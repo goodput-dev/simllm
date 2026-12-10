@@ -134,6 +134,10 @@ impl LoadGenerator {
     }
 
     /// Worker loop that sends requests
+    //
+    // Args are the fixed set of per-worker handles/params; grouping them in a
+    // struct would only re-name the same fields.
+    #[allow(clippy::too_many_arguments)]
     async fn worker_loop(
         worker_id: u32,
         client: Client,
@@ -142,7 +146,15 @@ impl LoadGenerator {
         shutdown_rx: watch::Receiver<bool>,
         active_requests: Arc<AtomicU32>,
         total_requests: Arc<AtomicU64>,
-        rate_limiter: Option<Arc<RateLimiter<governor::state::NotKeyed, governor::state::InMemoryState, governor::clock::DefaultClock>>>,
+        rate_limiter: Option<
+            Arc<
+                RateLimiter<
+                    governor::state::NotKeyed,
+                    governor::state::InMemoryState,
+                    governor::clock::DefaultClock,
+                >,
+            >,
+        >,
         start: Instant,
         ramp_up: Duration,
         target_concurrency: u32,
@@ -255,17 +267,24 @@ impl LoadGenerator {
                                 let line = buffer[..line_end].trim().to_string();
                                 buffer = buffer[line_end + 1..].to_string();
 
-                                if line.starts_with("data: ") {
-                                    let data = &line[6..];
+                                if let Some(data) = line.strip_prefix("data: ") {
                                     if data == "[DONE]" {
                                         break;
                                     }
 
                                     // Try to parse and count tokens
-                                    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(data) {
-                                        if let Some(choices) = parsed.get("choices").and_then(|c| c.as_array()) {
+                                    if let Ok(parsed) =
+                                        serde_json::from_str::<serde_json::Value>(data)
+                                    {
+                                        if let Some(choices) =
+                                            parsed.get("choices").and_then(|c| c.as_array())
+                                        {
                                             for choice in choices {
-                                                if choice.get("delta").and_then(|d| d.get("content")).is_some() {
+                                                if choice
+                                                    .get("delta")
+                                                    .and_then(|d| d.get("content"))
+                                                    .is_some()
+                                                {
                                                     tokens_received += 1;
                                                 }
                                             }

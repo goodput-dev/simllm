@@ -4,8 +4,8 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
-use crate::trace::{TraceDataset, TraceRecord, TraceMetadata};
 use crate::fit::FitterError;
+use crate::trace::{TraceDataset, TraceMetadata, TraceRecord};
 
 /// Parse traces from a JSON file
 ///
@@ -37,7 +37,8 @@ pub fn parse_json(path: &Path) -> Result<TraceDataset, FitterError> {
         return Ok(TraceDataset {
             traces,
             metadata: TraceMetadata {
-                source: path.file_name()
+                source: path
+                    .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("unknown")
                     .to_string(),
@@ -48,7 +49,7 @@ pub fn parse_json(path: &Path) -> Result<TraceDataset, FitterError> {
     }
 
     Err(FitterError::ParseError(
-        "JSON must be either a dataset object or array of traces".to_string()
+        "JSON must be either a dataset object or array of traces".to_string(),
     ))
 }
 
@@ -76,7 +77,7 @@ pub fn parse_json_str(json: &str) -> Result<TraceDataset, FitterError> {
     }
 
     Err(FitterError::ParseError(
-        "JSON must be either a dataset object or array of traces".to_string()
+        "JSON must be either a dataset object or array of traces".to_string(),
     ))
 }
 

@@ -62,9 +62,7 @@ impl MetricsCollector {
             latency_hist: RwLock::new(
                 Histogram::new_with_bounds(1, 60_000_000, 3).unwrap(), // 1us to 60s
             ),
-            ttft_hist: RwLock::new(
-                Histogram::new_with_bounds(1, 60_000_000, 3).unwrap(),
-            ),
+            ttft_hist: RwLock::new(Histogram::new_with_bounds(1, 60_000_000, 3).unwrap()),
             request_count: RwLock::new(0),
             success_count: RwLock::new(0),
             error_count: RwLock::new(0),
@@ -173,9 +171,7 @@ impl MetricsCollector {
 
         // Clean old samples (keep last 60 seconds)
         let cutoff = now - Duration::from_secs(60);
-        self.rps_samples
-            .write()
-            .retain(|(t, _)| *t > cutoff);
+        self.rps_samples.write().retain(|(t, _)| *t > cutoff);
     }
 
     /// Update process metrics
@@ -192,7 +188,7 @@ impl MetricsCollector {
 
         // Check if histograms have data before getting percentiles
         // HDR histogram returns 0 for empty histograms which is misleading
-        let (latency_p50, latency_p95, latency_p99) = if latency_hist.len() > 0 {
+        let (latency_p50, latency_p95, latency_p99) = if !latency_hist.is_empty() {
             (
                 latency_hist.value_at_quantile(0.50) as f64 / 1000.0,
                 latency_hist.value_at_quantile(0.95) as f64 / 1000.0,
@@ -202,7 +198,7 @@ impl MetricsCollector {
             (f64::NAN, f64::NAN, f64::NAN)
         };
 
-        let (ttft_p50, ttft_p95) = if ttft_hist.len() > 0 {
+        let (ttft_p50, ttft_p95) = if !ttft_hist.is_empty() {
             (
                 ttft_hist.value_at_quantile(0.50) as f64 / 1000.0,
                 ttft_hist.value_at_quantile(0.95) as f64 / 1000.0,

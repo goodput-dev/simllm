@@ -1,12 +1,12 @@
+mod config_cache;
+mod metrics;
 mod schema;
 mod session;
-mod metrics;
-mod config_cache;
 
+pub use config_cache::*;
+pub use metrics::*;
 pub use schema::*;
 pub use session::*;
-pub use metrics::*;
-pub use config_cache::*;
 
 use std::path::Path;
 use thiserror::Error;
@@ -58,9 +58,7 @@ impl Store {
 
     /// Open an in-memory store (for testing)
     pub fn open_temporary() -> Result<Self, StoreError> {
-        let db = sled::Config::new()
-            .temporary(true)
-            .open()?;
+        let db = sled::Config::new().temporary(true).open()?;
 
         let sessions = db.open_tree("sessions")?;
         let metrics = db.open_tree("metrics")?;

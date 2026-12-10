@@ -25,6 +25,10 @@ use crate::results::BenchmarkResults;
 use crate::BenchConfig;
 
 /// Run the TUI dashboard
+//
+// Args are the fixed wiring of the dashboard (generator, collectors,
+// channels, shutdown, config); a params struct would only re-name them.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_tui(
     load_generator: LoadGenerator,
     metrics_collector: MetricsCollector,
@@ -47,15 +51,12 @@ pub async fn run_tui(
 
     // Spawn load generator
     let shutdown_rx = shutdown_tx.subscribe();
-    let load_handle = tokio::spawn(async move {
-        load_generator.run(result_tx, shutdown_rx).await
-    });
+    let load_handle = tokio::spawn(async move { load_generator.run(result_tx, shutdown_rx).await });
 
     // Spawn metrics collector
     let shutdown_rx = shutdown_tx.subscribe();
-    let metrics_handle = tokio::spawn(async move {
-        metrics_collector.run(metrics_tx, shutdown_rx).await
-    });
+    let metrics_handle =
+        tokio::spawn(async move { metrics_collector.run(metrics_tx, shutdown_rx).await });
 
     // Main event loop
     let tick_rate = Duration::from_millis(100);

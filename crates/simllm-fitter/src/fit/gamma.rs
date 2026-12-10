@@ -7,7 +7,7 @@
 //! - Inter-token latency (ITL) modeling
 //! - Processing time distributions
 
-use super::{FitterError, FitResult};
+use super::{FitResult, FitterError};
 
 /// Fitted gamma parameters
 #[derive(Debug, Clone)]
@@ -24,12 +24,12 @@ pub struct GammaParams {
 /// - mean = shape * scale
 /// - variance = shape * scale^2
 /// - Therefore: scale = variance / mean, shape = mean^2 / variance
-pub fn fit_gamma(samples: &[f64], min_samples: usize) -> Result<FitResult<GammaParams>, FitterError> {
+pub fn fit_gamma(
+    samples: &[f64],
+    min_samples: usize,
+) -> Result<FitResult<GammaParams>, FitterError> {
     // Filter to positive values only
-    let positive_samples: Vec<f64> = samples.iter()
-        .filter(|&&x| x > 0.0)
-        .copied()
-        .collect();
+    let positive_samples: Vec<f64> = samples.iter().filter(|&&x| x > 0.0).copied().collect();
 
     if positive_samples.len() < min_samples {
         return Err(FitterError::InsufficientSamples(
@@ -50,9 +50,11 @@ pub fn fit_gamma(samples: &[f64], min_samples: usize) -> Result<FitResult<GammaP
     }
 
     // Compute variance
-    let variance = positive_samples.iter()
+    let variance = positive_samples
+        .iter()
         .map(|x| (x - mean).powi(2))
-        .sum::<f64>() / n;
+        .sum::<f64>()
+        / n;
 
     if variance <= 0.0 {
         // All samples are the same - degenerate case
@@ -74,9 +76,10 @@ pub fn fit_gamma(samples: &[f64], min_samples: usize) -> Result<FitResult<GammaP
     let shape = mean.powi(2) / variance;
 
     if shape <= 0.0 || scale <= 0.0 {
-        return Err(FitterError::InvalidParameters(
-            format!("Invalid parameters: shape={}, scale={}", shape, scale),
-        ));
+        return Err(FitterError::InvalidParameters(format!(
+            "Invalid parameters: shape={}, scale={}",
+            shape, scale
+        )));
     }
 
     // Compute fit quality
@@ -97,9 +100,11 @@ fn compute_fit_quality(samples: &[f64], shape: f64, scale: f64) -> f64 {
 
     let n = samples.len() as f64;
     let sample_mean = samples.iter().sum::<f64>() / n;
-    let sample_var = samples.iter()
+    let sample_var = samples
+        .iter()
         .map(|x| (x - sample_mean).powi(2))
-        .sum::<f64>() / n;
+        .sum::<f64>()
+        / n;
 
     // Relative error in mean and variance
     let mean_error = ((sample_mean - theoretical_mean) / theoretical_mean).abs();
@@ -116,9 +121,9 @@ mod tests {
     fn test_fit_gamma_basic() {
         // Samples roughly from gamma(shape=4, scale=10) => mean=40, var=400
         let samples = vec![
-            25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 28.0, 33.0, 38.0,
-            42.0, 48.0, 52.0, 60.0, 32.0, 37.0, 43.0, 47.0, 53.0, 58.0,
-            26.0, 31.0, 36.0, 41.0, 46.0, 51.0, 56.0, 29.0, 34.0, 39.0,
+            25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 28.0, 33.0, 38.0, 42.0, 48.0, 52.0, 60.0,
+            32.0, 37.0, 43.0, 47.0, 53.0, 58.0, 26.0, 31.0, 36.0, 41.0, 46.0, 51.0, 56.0, 29.0,
+            34.0, 39.0,
         ];
 
         let result = fit_gamma(&samples, 10).unwrap();
@@ -132,6 +137,9 @@ mod tests {
     fn test_fit_gamma_insufficient_samples() {
         let samples = vec![10.0, 20.0, 30.0];
         let result = fit_gamma(&samples, 10);
-        assert!(matches!(result, Err(FitterError::InsufficientSamples(3, 10))));
+        assert!(matches!(
+            result,
+            Err(FitterError::InsufficientSamples(3, 10))
+        ));
     }
 }

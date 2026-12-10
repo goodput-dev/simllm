@@ -3,18 +3,14 @@
 //! Orchestrates the fitting process to generate a complete ProviderProfile
 //! from production trace data.
 
-use simllm_core::config::{
-    ProviderProfile, LatencyConfig, TokensConfig,
-    DistributionWithDrift,
-};
+use simllm_core::config::{DistributionWithDrift, LatencyConfig, ProviderProfile, TokensConfig};
 use simllm_core::distribution::Distribution;
 
-use crate::trace::TraceDataset;
 use crate::fit::{
-    FitterConfig, FitterError, DistributionSelectionMode,
-    fit_lognormal, fit_gamma, fit_normal_pos, fit_negbin,
-    fit_error_rates, SampleStats,
+    fit_error_rates, fit_gamma, fit_lognormal, fit_negbin, fit_normal_pos,
+    DistributionSelectionMode, FitterConfig, FitterError, SampleStats,
 };
+use crate::trace::TraceDataset;
 
 /// Profile fitter that generates ProviderProfile from traces
 pub struct ProfileFitter {
@@ -71,11 +67,6 @@ impl ProfileFitter {
         let error_rates = fit_error_rates(&dataset.traces);
         let errors_config = error_rates.to_errors_config();
 
-        // Determine model based on first trace
-        let model_name = dataset.traces.first()
-            .map(|t| t.model.clone())
-            .unwrap_or_else(|| name.to_string());
-
         Ok(ProviderProfile {
             name: name.to_string(),
             protocol: "openai".to_string(), // Default to OpenAI protocol
@@ -110,8 +101,8 @@ impl ProfileFitter {
         match self.config.distribution_selection {
             DistributionSelectionMode::Auto => {
                 // Compute sample statistics to guide selection
-                let stats = SampleStats::from_samples(samples)
-                    .ok_or(FitterError::NoValidSamples)?;
+                let stats =
+                    SampleStats::from_samples(samples).ok_or(FitterError::NoValidSamples)?;
 
                 // Lognormal is generally best for latency
                 // Use gamma if skewness is low (more symmetric)
@@ -124,7 +115,7 @@ impl ProfileFitter {
                     let gamma = self.fit_as_gamma(samples);
 
                     match (lognormal, gamma) {
-                        (Ok(ln), Ok(gm)) => {
+                        (Ok(ln), Ok(_gm)) => {
                             // Compare fit quality
                             // For now, prefer lognormal as it's more commonly used
                             Ok(ln)
@@ -139,12 +130,8 @@ impl ProfileFitter {
                         .or_else(|_| self.fit_as_lognormal(samples))
                 }
             }
-            DistributionSelectionMode::PreferLognormal => {
-                self.fit_as_lognormal(samples)
-            }
-            DistributionSelectionMode::PreferGamma => {
-                self.fit_as_gamma(samples)
-            }
+            DistributionSelectionMode::PreferLognormal => self.fit_as_lognormal(samples),
+            DistributionSelectionMode::PreferGamma => self.fit_as_gamma(samples),
         }
     }
 
@@ -200,7 +187,7 @@ impl ProfileFitter {
         // ITL is typically much smaller than TTFT
         // Estimate as ~5-10% of TTFT values
         match ttft_dist {
-            Distribution::Lognormal { p50, p95 } => {
+            Distribution::Lognormal { p50, p95: _ } => {
                 Distribution::NormalPos {
                     mean: p50 * 0.07, // ~7% of TTFT p50
                     jitter_pct: 30.0,
@@ -213,12 +200,10 @@ impl ProfileFitter {
                     jitter_pct: 30.0,
                 }
             }
-            Distribution::NormalPos { mean, jitter_pct } => {
-                Distribution::NormalPos {
-                    mean: mean * 0.07,
-                    jitter_pct: *jitter_pct,
-                }
-            }
+            Distribution::NormalPos { mean, jitter_pct } => Distribution::NormalPos {
+                mean: mean * 0.07,
+                jitter_pct: *jitter_pct,
+            },
             _ => Distribution::NormalPos {
                 mean: 30.0, // Reasonable default ITL
                 jitter_pct: 30.0,
@@ -236,7 +221,7 @@ impl Default for ProfileFitter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trace::{TraceRecord, TraceMetadata};
+    use crate::trace::{TraceMetadata, TraceRecord};
     use chrono::Utc;
 
     fn make_trace(ttft: f64, output_tokens: u32) -> TraceRecord {
@@ -271,7 +256,14 @@ mod tests {
             metadata: TraceMetadata::default(),
         };
 
-        let fitter = ProfileFitter::new();
+        // Distribution selection is explicitly PreferLognormal here: the default
+        // Auto mode picks a distribution from sample statistics (this synthetic
+        // sawtooth fixture is not right-skewed enough for Auto to select
+        // lognormal), and this test exercises the lognormal fit path.
+        let fitter = ProfileFitter::with_config(FitterConfig {
+            distribution_selection: DistributionSelectionMode::PreferLognormal,
+            ..Default::default()
+        });
         let profile = fitter.fit_profile(&dataset, "fitted-model").unwrap();
 
         assert_eq!(profile.name, "fitted-model");

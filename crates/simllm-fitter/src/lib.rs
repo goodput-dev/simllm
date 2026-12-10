@@ -7,11 +7,11 @@
 //! - Statistical fitting of distribution parameters
 //! - Profile generation compatible with SimLLM configuration
 
-pub mod trace;
 pub mod fit;
 pub mod parser;
 pub mod profile;
+pub mod trace;
 
-pub use trace::{TraceRecord, TraceDataset, TraceMetadata};
-pub use fit::{FitterConfig, FitterError, DistributionSelectionMode};
+pub use fit::{DistributionSelectionMode, FitterConfig, FitterError};
 pub use profile::ProfileFitter;
+pub use trace::{TraceDataset, TraceMetadata, TraceRecord};

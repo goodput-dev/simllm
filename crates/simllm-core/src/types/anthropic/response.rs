@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use super::request::ContentBlock;
+use serde::{Deserialize, Serialize};
 
 /// Anthropic Messages API response
 #[derive(Debug, Clone, Serialize, Deserialize)]

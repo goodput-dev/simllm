@@ -18,30 +18,15 @@ pub enum DistributionError {
 #[serde(tag = "dist", rename_all = "snake_case")]
 pub enum Distribution {
     /// Log-normal distribution specified by p50 and p95 percentiles
-    Lognormal {
-        p50: f64,
-        p95: f64,
-    },
+    Lognormal { p50: f64, p95: f64 },
     /// Gamma distribution with shape and scale parameters
-    Gamma {
-        shape: f64,
-        scale: f64,
-    },
+    Gamma { shape: f64, scale: f64 },
     /// Normal distribution clipped to positive values
-    NormalPos {
-        mean: f64,
-        jitter_pct: f64,
-    },
+    NormalPos { mean: f64, jitter_pct: f64 },
     /// Negative binomial distribution (for over-dispersed counts)
-    Negbin {
-        mean: f64,
-        dispersion: f64,
-    },
+    Negbin { mean: f64, dispersion: f64 },
     /// Beta distribution (for bounded [0,1] values)
-    Beta {
-        alpha: f64,
-        beta: f64,
-    },
+    Beta { alpha: f64, beta: f64 },
 }
 
 impl Distribution {
@@ -173,7 +158,10 @@ mod tests {
 
     #[test]
     fn test_lognormal_sampling() {
-        let dist = Distribution::Lognormal { p50: 420.0, p95: 2400.0 };
+        let dist = Distribution::Lognormal {
+            p50: 420.0,
+            p95: 2400.0,
+        };
         let mut rng = ChaCha8Rng::seed_from_u64(42);
 
         let samples: Vec<f64> = (0..1000).map(|_| dist.sample(&mut rng)).collect();
@@ -190,7 +178,10 @@ mod tests {
 
     #[test]
     fn test_normal_pos_clipping() {
-        let dist = Distribution::NormalPos { mean: 10.0, jitter_pct: 50.0 };
+        let dist = Distribution::NormalPos {
+            mean: 10.0,
+            jitter_pct: 50.0,
+        };
         let mut rng = ChaCha8Rng::seed_from_u64(42);
 
         let samples: Vec<f64> = (0..1000).map(|_| dist.sample(&mut rng)).collect();
@@ -201,22 +192,50 @@ mod tests {
 
     #[test]
     fn test_beta_bounded() {
-        let dist = Distribution::Beta { alpha: 2.0, beta: 8.0 };
+        let dist = Distribution::Beta {
+            alpha: 2.0,
+            beta: 8.0,
+        };
         let mut rng = ChaCha8Rng::seed_from_u64(42);
 
         let samples: Vec<f64> = (0..1000).map(|_| dist.sample(&mut rng)).collect();
 
         // All samples should be in [0, 1]
-        assert!(samples.iter().all(|&x| x >= 0.0 && x <= 1.0));
+        assert!(samples.iter().all(|&x| (0.0..=1.0).contains(&x)));
     }
 
     #[test]
     fn test_distribution_validation() {
-        assert!(Distribution::Lognormal { p50: 100.0, p95: 200.0 }.validate().is_ok());
-        assert!(Distribution::Lognormal { p50: -1.0, p95: 200.0 }.validate().is_err());
-        assert!(Distribution::Lognormal { p50: 200.0, p95: 100.0 }.validate().is_err());
+        assert!(Distribution::Lognormal {
+            p50: 100.0,
+            p95: 200.0
+        }
+        .validate()
+        .is_ok());
+        assert!(Distribution::Lognormal {
+            p50: -1.0,
+            p95: 200.0
+        }
+        .validate()
+        .is_err());
+        assert!(Distribution::Lognormal {
+            p50: 200.0,
+            p95: 100.0
+        }
+        .validate()
+        .is_err());
 
-        assert!(Distribution::Beta { alpha: 2.0, beta: 5.0 }.validate().is_ok());
-        assert!(Distribution::Beta { alpha: -1.0, beta: 5.0 }.validate().is_err());
+        assert!(Distribution::Beta {
+            alpha: 2.0,
+            beta: 5.0
+        }
+        .validate()
+        .is_ok());
+        assert!(Distribution::Beta {
+            alpha: -1.0,
+            beta: 5.0
+        }
+        .validate()
+        .is_err());
     }
 }

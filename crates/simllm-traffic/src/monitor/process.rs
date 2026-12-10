@@ -112,7 +112,12 @@ impl ProcessMonitor {
     }
 
     #[cfg(target_os = "linux")]
-    fn collect_single(&mut self, pid: u32, total_memory: u64, page_size: u64) -> Option<SingleProcessMetrics> {
+    fn collect_single(
+        &mut self,
+        pid: u32,
+        total_memory: u64,
+        page_size: u64,
+    ) -> Option<SingleProcessMetrics> {
         use procfs::process::Process;
 
         let process = Process::new(pid as i32).ok()?;
@@ -120,8 +125,8 @@ impl ProcessMonitor {
         let statm = process.statm().ok()?;
 
         // Memory metrics
-        let memory_rss_bytes = statm.resident as u64 * page_size;
-        let memory_vms_bytes = statm.size as u64 * page_size;
+        let memory_rss_bytes = statm.resident * page_size;
+        let memory_vms_bytes = statm.size * page_size;
         let memory_pct = (memory_rss_bytes as f32 / total_memory as f32) * 100.0;
 
         // CPU metrics
@@ -146,7 +151,8 @@ impl ProcessMonitor {
         };
 
         // Update CPU time tracking for this PID
-        self.last_cpu_times.insert(pid, (user_time_ms, system_time_ms));
+        self.last_cpu_times
+            .insert(pid, (user_time_ms, system_time_ms));
 
         // Thread count
         let num_threads = stat.num_threads as u32;
@@ -180,9 +186,7 @@ impl ProcessMonitor {
         let num_workers = worker_pids.len() as u32;
 
         // Collect metrics from all processes (master + workers)
-        let all_pids: Vec<u32> = std::iter::once(master_pid)
-            .chain(worker_pids.into_iter())
-            .collect();
+        let all_pids: Vec<u32> = std::iter::once(master_pid).chain(worker_pids).collect();
 
         // Aggregate metrics
         let mut total_rss = 0u64;
@@ -212,7 +216,8 @@ impl ProcessMonitor {
 
         // Clean up stale PID entries
         let active_pids: std::collections::HashSet<u32> = all_pids.into_iter().collect();
-        self.last_cpu_times.retain(|pid, _| active_pids.contains(pid));
+        self.last_cpu_times
+            .retain(|pid, _| active_pids.contains(pid));
 
         Some(ProcessMetrics {
             timestamp: Some(Instant::now()),

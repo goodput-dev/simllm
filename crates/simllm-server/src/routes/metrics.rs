@@ -13,12 +13,14 @@ pub async fn metrics(State(state): State<AppState>) -> Response {
             let metrics = handle.render();
             (
                 StatusCode::OK,
-                [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+                [(
+                    header::CONTENT_TYPE,
+                    "text/plain; version=0.0.4; charset=utf-8",
+                )],
                 metrics,
-            ).into_response()
+            )
+                .into_response()
         }
-        None => {
-            (StatusCode::NOT_FOUND, "Prometheus metrics not enabled").into_response()
-        }
+        None => (StatusCode::NOT_FOUND, "Prometheus metrics not enabled").into_response(),
     }
 }

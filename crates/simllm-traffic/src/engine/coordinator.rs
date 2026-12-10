@@ -26,7 +26,10 @@ pub struct TrafficCoordinator {
 
 impl TrafficCoordinator {
     /// Create a new traffic coordinator
-    pub async fn new(config: TrafficConfig, collector: Arc<MetricsCollector>) -> anyhow::Result<Self> {
+    pub async fn new(
+        config: TrafficConfig,
+        collector: Arc<MetricsCollector>,
+    ) -> anyhow::Result<Self> {
         // Create gateway
         let gateway: Arc<dyn Gateway> = match config.gateway.gateway_type {
             GatewayType::LiteLLM => {
@@ -112,10 +115,7 @@ impl TrafficCoordinator {
             }
         }
 
-        tracing::info!(
-            workers = self.workers.len(),
-            "Started traffic generation"
-        );
+        tracing::info!(workers = self.workers.len(), "Started traffic generation");
 
         Ok(())
     }
@@ -135,7 +135,10 @@ impl TrafficCoordinator {
     }
 
     /// Run with a scenario
-    pub async fn run_scenario(&mut self, scenario: &crate::scenario::ScenarioConfig) -> anyhow::Result<()> {
+    pub async fn run_scenario(
+        &mut self,
+        scenario: &crate::scenario::ScenarioConfig,
+    ) -> anyhow::Result<()> {
         let mut runner = ScenarioRunner::new(scenario.clone(), self.shutdown_rx.clone());
 
         // Start traffic

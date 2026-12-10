@@ -103,7 +103,8 @@ pub fn writing_prompts() -> PromptCategory {
             PromptTemplate {
                 id: "email_professional".to_string(),
                 system: Some("You are a professional communication expert.".to_string()),
-                user: "Write a professional email requesting a meeting with a potential client.".to_string(),
+                user: "Write a professional email requesting a meeting with a potential client."
+                    .to_string(),
                 variables: vec![],
                 expected_output_tokens: None,
                 follow_ups: vec![],
@@ -112,7 +113,8 @@ pub fn writing_prompts() -> PromptCategory {
             PromptTemplate {
                 id: "blog_intro".to_string(),
                 system: Some("You are a content writer.".to_string()),
-                user: "Write an engaging introduction for a blog post about machine learning.".to_string(),
+                user: "Write an engaging introduction for a blog post about machine learning."
+                    .to_string(),
                 variables: vec![],
                 expected_output_tokens: None,
                 follow_ups: vec![],
@@ -121,7 +123,8 @@ pub fn writing_prompts() -> PromptCategory {
             PromptTemplate {
                 id: "product_description".to_string(),
                 system: Some("You are a marketing copywriter.".to_string()),
-                user: "Write a compelling product description for a smart water bottle.".to_string(),
+                user: "Write a compelling product description for a smart water bottle."
+                    .to_string(),
                 variables: vec![],
                 expected_output_tokens: None,
                 follow_ups: vec![],
@@ -139,7 +142,8 @@ pub fn writing_prompts() -> PromptCategory {
             PromptTemplate {
                 id: "documentation".to_string(),
                 system: Some("You are a technical writer.".to_string()),
-                user: "Write documentation for a REST API endpoint that creates a new user.".to_string(),
+                user: "Write documentation for a REST API endpoint that creates a new user."
+                    .to_string(),
                 variables: vec![],
                 expected_output_tokens: None,
                 follow_ups: vec![],
@@ -286,7 +290,8 @@ pub fn analysis_prompts() -> PromptCategory {
             PromptTemplate {
                 id: "recommend".to_string(),
                 system: Some("You are a technology advisor.".to_string()),
-                user: "Recommend a database solution for a high-traffic e-commerce site.".to_string(),
+                user: "Recommend a database solution for a high-traffic e-commerce site."
+                    .to_string(),
                 variables: vec![],
                 expected_output_tokens: None,
                 follow_ups: vec![],

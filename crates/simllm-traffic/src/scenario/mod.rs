@@ -7,7 +7,6 @@ pub use builtin::*;
 pub use runner::*;
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 use crate::config::{ConfigError, DurationSpec};
 

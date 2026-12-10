@@ -1,7 +1,4 @@
-use axum::{
-    extract::State,
-    response::Json,
-};
+use axum::{extract::State, response::Json};
 use serde::Serialize;
 
 use crate::state::AppState;
@@ -15,9 +12,7 @@ pub struct HealthResponse {
 }
 
 /// GET /health
-pub async fn health_check(
-    State(state): State<AppState>,
-) -> Json<HealthResponse> {
+pub async fn health_check(State(state): State<AppState>) -> Json<HealthResponse> {
     let stats = state.load_tracker.stats();
 
     Json(HealthResponse {
