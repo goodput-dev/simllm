@@ -1,11 +1,11 @@
-use std::sync::Arc;
 use arc_swap::ArcSwap;
 use metrics_exporter_prometheus::PrometheusHandle;
 use parking_lot::RwLock;
+use std::sync::Arc;
 
-use simllm_core::config::{Config, ProviderProfile, BotConfig, BotSelector};
-use simllm_store::Store;
+use simllm_core::config::{BotConfig, BotSelector, Config, ProviderProfile};
 use simllm_generator::SeedDispenser;
+use simllm_store::Store;
 
 use crate::middleware::load_tracker::LoadTracker;
 
@@ -58,7 +58,11 @@ impl AppState {
 
     /// Get a profile by name
     pub fn get_profile(&self, name: &str) -> Option<ProviderProfile> {
-        self.profiles.load().iter().find(|p| p.name == name).cloned()
+        self.profiles
+            .load()
+            .iter()
+            .find(|p| p.name == name)
+            .cloned()
     }
 
     /// Get the first profile (default)

@@ -27,7 +27,10 @@ impl ScenarioRunner {
 
     /// Get total duration
     pub fn total_duration(&self) -> Duration {
-        self.config.duration.to_duration().unwrap_or(Duration::from_secs(60))
+        self.config
+            .duration
+            .to_duration()
+            .unwrap_or(Duration::from_secs(60))
     }
 
     /// Get warmup duration
@@ -55,7 +58,9 @@ impl ScenarioRunner {
 
     /// Get elapsed time since start
     pub fn elapsed(&self) -> Duration {
-        self.started_at.map(|s| s.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|s| s.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     /// Check if scenario is complete
@@ -84,7 +89,12 @@ impl ScenarioRunner {
         if self.elapsed() < self.warmup_duration() {
             // Ramp up during warmup
             let progress = self.elapsed().as_secs_f64() / self.warmup_duration().as_secs_f64();
-            let base_rps = self.config.phases.first().and_then(|p| p.target_rps).unwrap_or(10.0);
+            let base_rps = self
+                .config
+                .phases
+                .first()
+                .and_then(|p| p.target_rps)
+                .unwrap_or(10.0);
             Some(base_rps * progress)
         } else {
             self.config

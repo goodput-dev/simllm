@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Store, StoreError, schema};
+use super::{schema, Store, StoreError};
 
 /// Session state for multi-turn conversations
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -71,7 +71,9 @@ impl<'a> SessionStore<'a> {
     /// Save a session
     pub fn save(&self, session: &SessionState) -> Result<(), StoreError> {
         let bytes = schema::serialize(session)?;
-        self.store.sessions().insert(session.session_id.as_bytes(), bytes)?;
+        self.store
+            .sessions()
+            .insert(session.session_id.as_bytes(), bytes)?;
         Ok(())
     }
 
@@ -82,7 +84,11 @@ impl<'a> SessionStore<'a> {
     }
 
     /// Get or create a session
-    pub fn get_or_create(&self, session_id: &str, bot_type: &str) -> Result<SessionState, StoreError> {
+    pub fn get_or_create(
+        &self,
+        session_id: &str,
+        bot_type: &str,
+    ) -> Result<SessionState, StoreError> {
         match self.get(session_id)? {
             Some(session) => Ok(session),
             None => {
@@ -120,7 +126,10 @@ impl<'a> SessionStore<'a> {
         let cutoff = now.saturating_sub(max_age_secs);
         let mut removed = 0;
 
-        let keys_to_remove: Vec<_> = self.store.sessions().iter()
+        let keys_to_remove: Vec<_> = self
+            .store
+            .sessions()
+            .iter()
             .filter_map(|result| {
                 let (key, value) = result.ok()?;
                 let session: SessionState = schema::deserialize(&value).ok()?;

@@ -1,10 +1,10 @@
-use std::sync::Arc;
+use futures_util::StreamExt;
 use std::pin::pin;
+use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::info;
-use futures_util::StreamExt;
 
-use crate::{IpcError, WorkerRequest, WorkerResponse, WorkerErrorType};
+use crate::{IpcError, WorkerErrorType, WorkerRequest, WorkerResponse};
 
 /// Configuration for the worker pool
 #[derive(Debug, Clone)]
@@ -36,9 +36,14 @@ pub struct WorkerPoolHandle {
 
 impl WorkerPoolHandle {
     /// Send a request and get a receiver for responses
-    pub async fn send(&self, request: WorkerRequest) -> Result<mpsc::Receiver<WorkerResponse>, IpcError> {
+    pub async fn send(
+        &self,
+        request: WorkerRequest,
+    ) -> Result<mpsc::Receiver<WorkerResponse>, IpcError> {
         let (response_tx, response_rx) = mpsc::channel(64);
-        self.work_tx.send((request, response_tx)).await
+        self.work_tx
+            .send((request, response_tx))
+            .await
             .map_err(|_| IpcError::ChannelClosed)?;
         Ok(response_rx)
     }
@@ -56,17 +61,17 @@ impl WorkerPool {
         let (work_tx, work_rx) = mpsc::channel(config.channel_buffer);
 
         let handle = WorkerPoolHandle { work_tx };
-        let pool = Self {
-            config,
-            work_rx,
-        };
+        let pool = Self { config, work_rx };
 
         (pool, handle)
     }
 
     /// Start the worker pool
     pub async fn run(mut self, profiles: Arc<simllm_core::config::Config>) {
-        info!("Starting worker pool with {} workers", self.config.num_workers);
+        info!(
+            "Starting worker pool with {} workers",
+            self.config.num_workers
+        );
 
         while let Some((request, response_tx)) = self.work_rx.recv().await {
             let profiles = Arc::clone(&profiles);
@@ -84,62 +89,81 @@ impl WorkerPool {
                         seed,
                     } => {
                         // Find profile
-                        let profile = profiles.profiles.iter()
+                        let profile = profiles
+                            .profiles
+                            .iter()
                             .find(|p| p.name == profile_name)
                             .cloned();
 
                         if let Some(profile) = profile {
-                            let bot = profiles.bots.iter()
-                                .find(|b| b.name == bot_type);
+                            let bot = profiles.bots.iter().find(|b| b.name == bot_type);
 
                             let mut generator = simllm_generator::TokenStreamGenerator::new(
-                                seed, profile, current_rps
+                                seed,
+                                profile,
+                                current_rps,
                             );
 
                             // Check preflight errors
                             if let Some(err) = generator.check_preflight_error(bot) {
                                 let error_type = match err {
-                                    simllm_generator::GeneratorError::RateLimit => WorkerErrorType::RateLimit,
-                                    simllm_generator::GeneratorError::ServerError => WorkerErrorType::ServerError,
-                                    simllm_generator::GeneratorError::Refusal => WorkerErrorType::Refusal,
+                                    simllm_generator::GeneratorError::RateLimit => {
+                                        WorkerErrorType::RateLimit
+                                    }
+                                    simllm_generator::GeneratorError::ServerError => {
+                                        WorkerErrorType::ServerError
+                                    }
+                                    simllm_generator::GeneratorError::Refusal => {
+                                        WorkerErrorType::Refusal
+                                    }
                                     _ => WorkerErrorType::ServerError,
                                 };
-                                let _ = response_tx.send(WorkerResponse::Error {
-                                    request_id,
-                                    error_type,
-                                    message: err.to_string(),
-                                }).await;
+                                let _ = response_tx
+                                    .send(WorkerResponse::Error {
+                                        request_id,
+                                        error_type,
+                                        message: err.to_string(),
+                                    })
+                                    .await;
                                 return;
                             }
 
                             match generator.generate_complete(output_tokens, bot).await {
                                 Ok((content, ttft_ms, itl_ms_avg)) => {
-                                    let _ = response_tx.send(WorkerResponse::Complete {
-                                        request_id,
-                                        content,
-                                        ttft_ms,
-                                        itl_ms_avg,
-                                        total_tokens: input_tokens + output_tokens,
-                                    }).await;
+                                    let _ = response_tx
+                                        .send(WorkerResponse::Complete {
+                                            request_id,
+                                            content,
+                                            ttft_ms,
+                                            itl_ms_avg,
+                                            total_tokens: input_tokens + output_tokens,
+                                        })
+                                        .await;
                                 }
                                 Err(e) => {
                                     let error_type = match e {
-                                        simllm_generator::GeneratorError::Timeout => WorkerErrorType::Timeout,
+                                        simllm_generator::GeneratorError::Timeout => {
+                                            WorkerErrorType::Timeout
+                                        }
                                         _ => WorkerErrorType::ServerError,
                                     };
-                                    let _ = response_tx.send(WorkerResponse::Error {
-                                        request_id,
-                                        error_type,
-                                        message: e.to_string(),
-                                    }).await;
+                                    let _ = response_tx
+                                        .send(WorkerResponse::Error {
+                                            request_id,
+                                            error_type,
+                                            message: e.to_string(),
+                                        })
+                                        .await;
                                 }
                             }
                         } else {
-                            let _ = response_tx.send(WorkerResponse::Error {
-                                request_id,
-                                error_type: WorkerErrorType::ServerError,
-                                message: format!("Profile '{}' not found", profile_name),
-                            }).await;
+                            let _ = response_tx
+                                .send(WorkerResponse::Error {
+                                    request_id,
+                                    error_type: WorkerErrorType::ServerError,
+                                    message: format!("Profile '{}' not found", profile_name),
+                                })
+                                .await;
                         }
                     }
                     WorkerRequest::GenerateStream {
@@ -151,69 +175,93 @@ impl WorkerPool {
                         current_rps,
                         seed,
                     } => {
-                        let profile = profiles.profiles.iter()
+                        let profile = profiles
+                            .profiles
+                            .iter()
                             .find(|p| p.name == profile_name)
                             .cloned();
 
                         if let Some(profile) = profile {
-                            let bot = profiles.bots.iter()
-                                .find(|b| b.name == bot_type);
+                            let bot = profiles.bots.iter().find(|b| b.name == bot_type);
 
                             let mut generator = simllm_generator::TokenStreamGenerator::new(
-                                seed, profile.clone(), current_rps
+                                seed,
+                                profile.clone(),
+                                current_rps,
                             );
 
                             // Check preflight errors
                             if let Some(err) = generator.check_preflight_error(bot) {
                                 let error_type = match err {
-                                    simllm_generator::GeneratorError::RateLimit => WorkerErrorType::RateLimit,
-                                    simllm_generator::GeneratorError::ServerError => WorkerErrorType::ServerError,
-                                    simllm_generator::GeneratorError::Refusal => WorkerErrorType::Refusal,
+                                    simllm_generator::GeneratorError::RateLimit => {
+                                        WorkerErrorType::RateLimit
+                                    }
+                                    simllm_generator::GeneratorError::ServerError => {
+                                        WorkerErrorType::ServerError
+                                    }
+                                    simllm_generator::GeneratorError::Refusal => {
+                                        WorkerErrorType::Refusal
+                                    }
                                     _ => WorkerErrorType::ServerError,
                                 };
-                                let _ = response_tx.send(WorkerResponse::Error {
-                                    request_id,
-                                    error_type,
-                                    message: err.to_string(),
-                                }).await;
+                                let _ = response_tx
+                                    .send(WorkerResponse::Error {
+                                        request_id,
+                                        error_type,
+                                        message: err.to_string(),
+                                    })
+                                    .await;
                                 return;
                             }
 
                             let generator = simllm_generator::TokenStreamGenerator::new(
-                                seed, profile, current_rps
+                                seed,
+                                profile,
+                                current_rps,
                             );
                             let model = profile_name.clone();
-                            let stream = generator.generate_stream(request_id.clone(), model, output_tokens);
+                            let stream =
+                                generator.generate_stream(request_id.clone(), model, output_tokens);
                             let mut stream = pin!(stream);
 
                             while let Some(result) = stream.next().await {
                                 match result {
                                     Ok(chunk) => {
-                                        let _ = response_tx.send(WorkerResponse::TokenChunk {
-                                            request_id: request_id.clone(),
-                                            content: chunk.content,
-                                            is_first: chunk.is_first,
-                                            is_final: chunk.is_final,
-                                            finish_reason: chunk.finish_reason,
-                                        }).await;
+                                        let _ = response_tx
+                                            .send(WorkerResponse::TokenChunk {
+                                                request_id: request_id.clone(),
+                                                content: chunk.content,
+                                                is_first: chunk.is_first,
+                                                is_final: chunk.is_final,
+                                                finish_reason: chunk.finish_reason,
+                                            })
+                                            .await;
                                     }
-                                    Err(simllm_generator::GeneratorError::StreamAborted { tokens_sent }) => {
-                                        let _ = response_tx.send(WorkerResponse::StreamAborted {
-                                            request_id: request_id.clone(),
-                                            tokens_sent,
-                                        }).await;
+                                    Err(simllm_generator::GeneratorError::StreamAborted {
+                                        tokens_sent,
+                                    }) => {
+                                        let _ = response_tx
+                                            .send(WorkerResponse::StreamAborted {
+                                                request_id: request_id.clone(),
+                                                tokens_sent,
+                                            })
+                                            .await;
                                         break;
                                     }
                                     Err(e) => {
                                         let error_type = match e {
-                                            simllm_generator::GeneratorError::Timeout => WorkerErrorType::Timeout,
+                                            simllm_generator::GeneratorError::Timeout => {
+                                                WorkerErrorType::Timeout
+                                            }
                                             _ => WorkerErrorType::ServerError,
                                         };
-                                        let _ = response_tx.send(WorkerResponse::Error {
-                                            request_id: request_id.clone(),
-                                            error_type,
-                                            message: e.to_string(),
-                                        }).await;
+                                        let _ = response_tx
+                                            .send(WorkerResponse::Error {
+                                                request_id: request_id.clone(),
+                                                error_type,
+                                                message: e.to_string(),
+                                            })
+                                            .await;
                                         break;
                                     }
                                 }

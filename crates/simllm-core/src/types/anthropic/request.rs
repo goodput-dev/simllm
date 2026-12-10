@@ -93,9 +93,7 @@ impl AnthropicContent {
                 .map(|b| match b {
                     ContentBlock::Text { text } => text.len(),
                     ContentBlock::Image { .. } => 1000, // Approximate token cost for images
-                    ContentBlock::ToolUse { input, .. } => {
-                        input.to_string().len()
-                    }
+                    ContentBlock::ToolUse { input, .. } => input.to_string().len(),
                     ContentBlock::ToolResult { content, .. } => content.len(),
                 })
                 .sum(),
@@ -170,7 +168,10 @@ pub struct AnthropicTool {
 #[serde(untagged)]
 pub enum AnthropicToolChoice {
     /// Simple mode: "auto" or "any"
-    Mode { #[serde(rename = "type")] choice_type: String },
+    Mode {
+        #[serde(rename = "type")]
+        choice_type: String,
+    },
 
     /// Specific tool
     Tool {

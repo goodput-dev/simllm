@@ -7,8 +7,8 @@ use chrono::{DateTime, Utc};
 use csv::ReaderBuilder;
 use serde::Deserialize;
 
-use crate::trace::{TraceDataset, TraceRecord, TraceMetadata};
 use crate::fit::FitterError;
+use crate::trace::{TraceDataset, TraceMetadata, TraceRecord};
 
 /// CSV row format (may have some fields as strings that need parsing)
 #[derive(Debug, Deserialize)]
@@ -49,10 +49,9 @@ struct CsvRow {
 impl CsvRow {
     fn to_trace_record(self) -> Result<TraceRecord, FitterError> {
         // Parse timestamp
-        let timestamp: DateTime<Utc> = self.timestamp.parse()
-            .map_err(|e| FitterError::ParseError(format!(
-                "Invalid timestamp '{}': {}", self.timestamp, e
-            )))?;
+        let timestamp: DateTime<Utc> = self.timestamp.parse().map_err(|e| {
+            FitterError::ParseError(format!("Invalid timestamp '{}': {}", self.timestamp, e))
+        })?;
 
         // Parse ITL samples from JSON array string
         let itl_samples_ms = if let Some(itl_str) = self.itl_samples_ms {
@@ -60,10 +59,9 @@ impl CsvRow {
             if trimmed.is_empty() || trimmed == "[]" {
                 Vec::new()
             } else {
-                serde_json::from_str(trimmed)
-                    .map_err(|e| FitterError::ParseError(format!(
-                        "Invalid itl_samples_ms '{}': {}", itl_str, e
-                    )))?
+                serde_json::from_str(trimmed).map_err(|e| {
+                    FitterError::ParseError(format!("Invalid itl_samples_ms '{}': {}", itl_str, e))
+                })?
             }
         } else {
             Vec::new()
@@ -122,14 +120,15 @@ pub fn parse_csv(path: &Path) -> Result<TraceDataset, FitterError> {
 
     if traces.is_empty() {
         return Err(FitterError::ParseError(
-            "No valid traces found in CSV file".to_string()
+            "No valid traces found in CSV file".to_string(),
         ));
     }
 
     Ok(TraceDataset {
         traces,
         metadata: TraceMetadata {
-            source: path.file_name()
+            source: path
+                .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("unknown")
                 .to_string(),
@@ -149,14 +148,14 @@ pub fn parse_csv_str(csv: &str) -> Result<TraceDataset, FitterError> {
     let mut traces = Vec::new();
 
     for result in reader.deserialize() {
-        let row: CsvRow = result
-            .map_err(|e| FitterError::ParseError(format!("CSV parse error: {}", e)))?;
+        let row: CsvRow =
+            result.map_err(|e| FitterError::ParseError(format!("CSV parse error: {}", e)))?;
         traces.push(row.to_trace_record()?);
     }
 
     if traces.is_empty() {
         return Err(FitterError::ParseError(
-            "No traces found in CSV".to_string()
+            "No traces found in CSV".to_string(),
         ));
     }
 

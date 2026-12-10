@@ -105,7 +105,10 @@ personas: []
 "#;
         let result = TrafficConfig::from_str(config_str);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("At least one persona"));
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("At least one persona"));
     }
 
     #[test]

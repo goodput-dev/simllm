@@ -33,10 +33,7 @@ impl DirectGateway {
 
 #[async_trait]
 impl Gateway for DirectGateway {
-    async fn chat_completion(
-        &self,
-        request: ChatRequest,
-    ) -> Result<GatewayResponse, GatewayError> {
+    async fn chat_completion(&self, request: ChatRequest) -> Result<GatewayResponse, GatewayError> {
         let start = Instant::now();
         let url = format!("{}/v1/chat/completions", self.base_url);
 
@@ -66,13 +63,10 @@ impl Gateway for DirectGateway {
             });
         }
 
-        let body: serde_json::Value = response
-            .json()
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "Failed to parse response JSON");
-                GatewayError::Parse(e.to_string())
-            })?;
+        let body: serde_json::Value = response.json().await.map_err(|e| {
+            tracing::warn!(error = %e, "Failed to parse response JSON");
+            GatewayError::Parse(e.to_string())
+        })?;
 
         let content = body["choices"][0]["message"]["content"]
             .as_str()

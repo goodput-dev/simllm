@@ -62,9 +62,7 @@ impl MetricsCollector {
             latency_hist: RwLock::new(
                 Histogram::new_with_bounds(1, 60_000_000, 3).unwrap(), // 1us to 60s
             ),
-            ttft_hist: RwLock::new(
-                Histogram::new_with_bounds(1, 60_000_000, 3).unwrap(),
-            ),
+            ttft_hist: RwLock::new(Histogram::new_with_bounds(1, 60_000_000, 3).unwrap()),
             request_count: RwLock::new(0),
             success_count: RwLock::new(0),
             error_count: RwLock::new(0),
@@ -173,9 +171,7 @@ impl MetricsCollector {
 
         // Clean old samples (keep last 60 seconds)
         let cutoff = now - Duration::from_secs(60);
-        self.rps_samples
-            .write()
-            .retain(|(t, _)| *t > cutoff);
+        self.rps_samples.write().retain(|(t, _)| *t > cutoff);
     }
 
     /// Update process metrics

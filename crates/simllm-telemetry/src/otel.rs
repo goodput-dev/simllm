@@ -1,7 +1,7 @@
 use opentelemetry::trace::TracerProvider as _;
+use opentelemetry::KeyValue;
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::{trace::SdkTracerProvider, Resource};
-use opentelemetry::KeyValue;
 use std::sync::OnceLock;
 use tracing::info;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -45,8 +45,10 @@ pub fn init_otel(endpoint: &str, service_name: &str) -> Result<(), TelemetryErro
 
     // Set up tracing subscriber with OpenTelemetry layer
     tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::from_default_env()
-            .add_directive(tracing::Level::INFO.into()))
+        .with(
+            tracing_subscriber::EnvFilter::from_default_env()
+                .add_directive(tracing::Level::INFO.into()),
+        )
         .with(tracing_subscriber::fmt::layer())
         .with(otel_layer)
         .init();
@@ -59,7 +61,7 @@ pub fn init_tracing_only() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive(tracing::Level::INFO.into())
+                .add_directive(tracing::Level::INFO.into()),
         )
         .init();
 }

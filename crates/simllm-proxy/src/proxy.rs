@@ -6,7 +6,10 @@ use axum::{
     body::Body,
     extract::{Request, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response, sse::{Event, Sse}},
+    response::{
+        sse::{Event, Sse},
+        IntoResponse, Response,
+    },
     routing::{any, post},
     Router,
 };
@@ -17,8 +20,8 @@ use tracing::{info, warn};
 
 use simllm_core::types::ChatCompletionRequest;
 
+use crate::capture::{TraceBuilder, TraceCollector};
 use crate::config::{ProxyConfig, TraceOutput};
-use crate::capture::{TraceCollector, TraceBuilder};
 
 /// Capture proxy server
 pub struct CaptureProxy {
@@ -98,9 +101,7 @@ async fn handle_chat_completions(
     // Forward to upstream
     let upstream_url = format!("{}/v1/chat/completions", proxy.config.upstream_url);
 
-    let mut req_builder = proxy.client
-        .post(&upstream_url)
-        .body(body);
+    let mut req_builder = proxy.client.post(&upstream_url).body(body);
 
     // Copy relevant headers
     if let Some(auth) = headers.get("authorization") {
@@ -185,10 +186,12 @@ async fn handle_messages(
         }
     };
 
-    let is_streaming = request_json.get("stream")
+    let is_streaming = request_json
+        .get("stream")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let model = request_json.get("model")
+    let model = request_json
+        .get("model")
         .and_then(|v| v.as_str())
         .unwrap_or("unknown")
         .to_string();
@@ -203,9 +206,7 @@ async fn handle_messages(
     // Forward to upstream
     let upstream_url = format!("{}/v1/messages", proxy.config.upstream_url);
 
-    let mut req_builder = proxy.client
-        .post(&upstream_url)
-        .body(body);
+    let mut req_builder = proxy.client.post(&upstream_url).body(body);
 
     // Copy relevant headers
     for (name, value) in headers.iter() {
@@ -328,7 +329,11 @@ async fn handle_passthrough(
     let body = match axum::body::to_bytes(req.into_body(), usize::MAX).await {
         Ok(b) => b,
         Err(e) => {
-            return (StatusCode::BAD_REQUEST, format!("Failed to read body: {}", e)).into_response();
+            return (
+                StatusCode::BAD_REQUEST,
+                format!("Failed to read body: {}", e),
+            )
+                .into_response();
         }
     };
 
@@ -352,9 +357,7 @@ async fn handle_passthrough(
                 .body(Body::from(body))
                 .unwrap()
         }
-        Err(e) => {
-            (StatusCode::BAD_GATEWAY, format!("Upstream error: {}", e)).into_response()
-        }
+        Err(e) => (StatusCode::BAD_GATEWAY, format!("Upstream error: {}", e)).into_response(),
     }
 }
 
@@ -374,6 +377,10 @@ async fn get_traces(State(proxy): State<ProxyState>) -> Response {
 async fn flush_traces(State(proxy): State<ProxyState>) -> Response {
     match proxy.collector.flush() {
         Ok(()) => (StatusCode::OK, "Traces flushed").into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Flush failed: {}", e)).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Flush failed: {}", e),
+        )
+            .into_response(),
     }
 }

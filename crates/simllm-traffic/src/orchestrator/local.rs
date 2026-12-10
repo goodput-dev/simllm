@@ -67,11 +67,10 @@ impl LocalOrchestrator {
     }
 
     fn start_litellm(&self) -> Result<Child, OrchestratorError> {
-        let config_path = self
-            .config
-            .litellm_config
-            .as_ref()
-            .ok_or_else(|| OrchestratorError::Config("LiteLLM config not specified".to_string()))?;
+        let config_path =
+            self.config.litellm_config.as_ref().ok_or_else(|| {
+                OrchestratorError::Config("LiteLLM config not specified".to_string())
+            })?;
 
         let python = self.get_python_executable()?;
 
@@ -139,7 +138,12 @@ impl LocalOrchestrator {
                 }
                 _ => {
                     if i % 5 == 0 {
-                        tracing::debug!("Waiting for {} to be healthy... ({}/{})", service, i, max_retries);
+                        tracing::debug!(
+                            "Waiting for {} to be healthy... ({}/{})",
+                            service,
+                            i,
+                            max_retries
+                        );
                     }
                     sleep(retry_interval).await;
                 }

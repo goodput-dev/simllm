@@ -1,16 +1,16 @@
 //! Statistical fitting algorithms for distribution parameters
 
-mod lognormal;
+mod errors;
 mod gamma;
+mod lognormal;
 mod negbin;
 mod normal;
-mod errors;
 
-pub use lognormal::fit_lognormal;
+pub use errors::fit_error_rates;
 pub use gamma::fit_gamma;
+pub use lognormal::fit_lognormal;
 pub use negbin::fit_negbin;
 pub use normal::fit_normal_pos;
-pub use errors::fit_error_rates;
 
 use thiserror::Error;
 
@@ -106,9 +106,7 @@ impl SampleStats {
 
         let n = samples.len() as f64;
         let mean = samples.iter().sum::<f64>() / n;
-        let variance = samples.iter()
-            .map(|x| (x - mean).powi(2))
-            .sum::<f64>() / n;
+        let variance = samples.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
         let std_dev = variance.sqrt();
 
         let mut sorted = samples.to_vec();
@@ -121,9 +119,11 @@ impl SampleStats {
 
         // Compute skewness
         let skewness = if std_dev > 0.0 {
-            let m3 = samples.iter()
+            let m3 = samples
+                .iter()
                 .map(|x| ((x - mean) / std_dev).powi(3))
-                .sum::<f64>() / n;
+                .sum::<f64>()
+                / n;
             m3
         } else {
             0.0

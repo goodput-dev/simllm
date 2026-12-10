@@ -86,8 +86,7 @@ pub struct CollectionPeriod {
 impl TraceRecord {
     /// Check if this trace represents a successful request
     pub fn is_success(&self) -> bool {
-        self.status_code.map(|c| c == 200).unwrap_or(false)
-            && self.error.is_none()
+        self.status_code.map(|c| c == 200).unwrap_or(false) && self.error.is_none()
     }
 
     /// Check if this trace has valid latency data
@@ -113,7 +112,9 @@ impl TraceDataset {
     /// Filter traces by model name
     pub fn filter_by_model(&self, model: &str) -> Self {
         Self {
-            traces: self.traces.iter()
+            traces: self
+                .traces
+                .iter()
                 .filter(|t| t.model == model)
                 .cloned()
                 .collect(),
@@ -128,7 +129,8 @@ impl TraceDataset {
 
     /// Get all TTFT samples from successful traces
     pub fn ttft_samples(&self) -> Vec<f64> {
-        self.traces.iter()
+        self.traces
+            .iter()
             .filter(|t| t.is_success())
             .filter_map(|t| t.ttft_ms)
             .filter(|&v| v > 0.0)
@@ -137,7 +139,8 @@ impl TraceDataset {
 
     /// Get all ITL samples from successful traces
     pub fn itl_samples(&self) -> Vec<f64> {
-        self.traces.iter()
+        self.traces
+            .iter()
             .filter(|t| t.is_success())
             .flat_map(|t| &t.itl_samples_ms)
             .filter(|&&v| v > 0.0)
@@ -147,7 +150,8 @@ impl TraceDataset {
 
     /// Get all output token counts from successful traces
     pub fn output_token_samples(&self) -> Vec<u32> {
-        self.traces.iter()
+        self.traces
+            .iter()
             .filter(|t| t.is_success())
             .filter_map(|t| t.output_tokens)
             .filter(|&v| v > 0)

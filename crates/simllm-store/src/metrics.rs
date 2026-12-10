@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Store, StoreError, schema};
+use super::{schema, Store, StoreError};
 
 /// Metrics entry for a completed request
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -88,7 +88,11 @@ impl<'a> MetricsStore<'a> {
         let end_key = format!("{}:", end_ts + 1);
 
         let mut entries = Vec::new();
-        for result in self.store.metrics().range(start_key.as_bytes()..end_key.as_bytes()) {
+        for result in self
+            .store
+            .metrics()
+            .range(start_key.as_bytes()..end_key.as_bytes())
+        {
             let (_, value) = result?;
             let entry: MetricsEntry = schema::deserialize(&value)?;
             entries.push(entry);
@@ -166,7 +170,9 @@ impl<'a> MetricsStore<'a> {
         let end_key = format!("{}:", before_ts);
         let mut removed = 0;
 
-        let keys_to_remove: Vec<_> = self.store.metrics()
+        let keys_to_remove: Vec<_> = self
+            .store
+            .metrics()
             .range(..end_key.as_bytes())
             .filter_map(|r| r.ok())
             .map(|(k, _)| k)

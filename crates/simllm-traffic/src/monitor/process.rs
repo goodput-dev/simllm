@@ -112,7 +112,12 @@ impl ProcessMonitor {
     }
 
     #[cfg(target_os = "linux")]
-    fn collect_single(&mut self, pid: u32, total_memory: u64, page_size: u64) -> Option<SingleProcessMetrics> {
+    fn collect_single(
+        &mut self,
+        pid: u32,
+        total_memory: u64,
+        page_size: u64,
+    ) -> Option<SingleProcessMetrics> {
         use procfs::process::Process;
 
         let process = Process::new(pid as i32).ok()?;
@@ -146,7 +151,8 @@ impl ProcessMonitor {
         };
 
         // Update CPU time tracking for this PID
-        self.last_cpu_times.insert(pid, (user_time_ms, system_time_ms));
+        self.last_cpu_times
+            .insert(pid, (user_time_ms, system_time_ms));
 
         // Thread count
         let num_threads = stat.num_threads as u32;
@@ -212,7 +218,8 @@ impl ProcessMonitor {
 
         // Clean up stale PID entries
         let active_pids: std::collections::HashSet<u32> = all_pids.into_iter().collect();
-        self.last_cpu_times.retain(|pid, _| active_pids.contains(pid));
+        self.last_cpu_times
+            .retain(|pid, _| active_pids.contains(pid));
 
         Some(ProcessMetrics {
             timestamp: Some(Instant::now()),

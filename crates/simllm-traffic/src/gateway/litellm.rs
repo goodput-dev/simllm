@@ -41,10 +41,7 @@ impl LiteLLMGateway {
 
 #[async_trait]
 impl Gateway for LiteLLMGateway {
-    async fn chat_completion(
-        &self,
-        request: ChatRequest,
-    ) -> Result<GatewayResponse, GatewayError> {
+    async fn chat_completion(&self, request: ChatRequest) -> Result<GatewayResponse, GatewayError> {
         let start = Instant::now();
         let url = format!("{}/v1/chat/completions", self.base_url);
 
@@ -80,13 +77,10 @@ impl Gateway for LiteLLMGateway {
             });
         }
 
-        let body: serde_json::Value = response
-            .json()
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "Failed to parse LiteLLM response JSON");
-                GatewayError::Parse(e.to_string())
-            })?;
+        let body: serde_json::Value = response.json().await.map_err(|e| {
+            tracing::warn!(error = %e, "Failed to parse LiteLLM response JSON");
+            GatewayError::Parse(e.to_string())
+        })?;
 
         let content = body["choices"][0]["message"]["content"]
             .as_str()
@@ -141,13 +135,10 @@ impl Gateway for LiteLLMGateway {
             req = req.header("Authorization", auth);
         }
 
-        let response = req
-            .send()
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "Connection error in LiteLLM streaming request");
-                GatewayError::Connection(e.to_string())
-            })?;
+        let response = req.send().await.map_err(|e| {
+            tracing::warn!(error = %e, "Connection error in LiteLLM streaming request");
+            GatewayError::Connection(e.to_string())
+        })?;
 
         let status = response.status();
         tracing::debug!(status = %status, "LiteLLM streaming response status");
@@ -261,9 +252,7 @@ impl Gateway for LiteLLMGateway {
 }
 
 /// Parse SSE stream into StreamChunk stream
-fn parse_sse_stream<S>(
-    byte_stream: S,
-) -> impl Stream<Item = Result<StreamChunk, GatewayError>>
+fn parse_sse_stream<S>(byte_stream: S) -> impl Stream<Item = Result<StreamChunk, GatewayError>>
 where
     S: Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send + 'static,
 {

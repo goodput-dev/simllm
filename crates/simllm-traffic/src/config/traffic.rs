@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::user::{PersonaConfig, SessionConfig};
 use crate::prompt::PromptConfig;
 use crate::scenario::ScenarioConfig;
+use crate::user::{PersonaConfig, SessionConfig};
 
 /// Root configuration for traffic generation
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -48,16 +48,16 @@ impl TrafficConfig {
     pub fn from_file<P: AsRef<Path>>(path: P) -> Result<Self, ConfigError> {
         let content = std::fs::read_to_string(path.as_ref())
             .map_err(|e| ConfigError::ReadError(e.to_string()))?;
-        let config: Self = serde_yaml::from_str(&content)
-            .map_err(|e| ConfigError::ParseError(e.to_string()))?;
+        let config: Self =
+            serde_yaml::from_str(&content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         config.validate()?;
         Ok(config)
     }
 
     /// Load configuration from a YAML string
     pub fn from_str(content: &str) -> Result<Self, ConfigError> {
-        let config: Self = serde_yaml::from_str(content)
-            .map_err(|e| ConfigError::ParseError(e.to_string()))?;
+        let config: Self =
+            serde_yaml::from_str(content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         config.validate()?;
         Ok(config)
     }
@@ -291,9 +291,7 @@ pub enum ModelStrategy {
     /// Round-robin across models
     RoundRobin,
     /// Route based on prompt category
-    CategoryBased {
-        routing: HashMap<String, String>,
-    },
+    CategoryBased { routing: HashMap<String, String> },
     /// Route based on persona preferences
     PersonaBased,
 }
@@ -447,8 +445,9 @@ impl DurationSpec {
     pub fn to_duration(&self) -> Result<Duration, ConfigError> {
         match self {
             DurationSpec::Seconds(s) => Ok(Duration::from_secs(*s)),
-            DurationSpec::String(s) => humantime::parse_duration(s)
-                .map_err(|e| ConfigError::ValidationError(format!("Invalid duration '{}': {}", s, e))),
+            DurationSpec::String(s) => humantime::parse_duration(s).map_err(|e| {
+                ConfigError::ValidationError(format!("Invalid duration '{}': {}", s, e))
+            }),
         }
     }
 }

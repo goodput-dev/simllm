@@ -4,9 +4,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{
-        Block, Borders, Gauge, Paragraph, Sparkline, Wrap,
-    },
+    widgets::{Block, Borders, Gauge, Paragraph, Sparkline, Wrap},
     Frame,
 };
 
@@ -20,12 +18,12 @@ pub fn draw(f: &mut Frame, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),  // Header
-            Constraint::Length(3),  // Progress bar
-            Constraint::Min(10),    // Main content
-            Constraint::Length(3),  // Sparkline
-            Constraint::Length(3),  // Errors
-            Constraint::Length(1),  // Footer
+            Constraint::Length(3), // Header
+            Constraint::Length(3), // Progress bar
+            Constraint::Min(10),   // Main content
+            Constraint::Length(3), // Sparkline
+            Constraint::Length(3), // Errors
+            Constraint::Length(1), // Footer
         ])
         .split(size);
 
@@ -50,18 +48,41 @@ pub fn draw(f: &mut Frame, app: &App) {
 
 fn draw_header(f: &mut Frame, area: Rect, app: &App) {
     let status = if app.paused {
-        Span::styled(" PAUSED ", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))
+        Span::styled(
+            " PAUSED ",
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        )
     } else if app.is_complete() {
-        Span::styled(" COMPLETE ", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))
+        Span::styled(
+            " COMPLETE ",
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        )
     } else {
-        Span::styled(" RUNNING ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
+        Span::styled(
+            " RUNNING ",
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
     };
 
     let header = Paragraph::new(Line::from(vec![
-        Span::styled("SimLLM Bench ", Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            "SimLLM Bench ",
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        ),
         Span::raw("v0.1.0"),
         Span::raw("  │  Gateway: "),
-        Span::styled(format!("{}", app.config.gateway), Style::default().fg(Color::Cyan)),
+        Span::styled(
+            format!("{}", app.config.gateway),
+            Style::default().fg(Color::Cyan),
+        ),
         Span::raw("  │  "),
         status,
         Span::raw("  │  "),
@@ -105,7 +126,9 @@ fn draw_stats(f: &mut Frame, area: Rect, app: &App) {
             Span::raw("RPS: "),
             Span::styled(
                 format!("{:.1}", app.results.current_rps()),
-                Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
@@ -135,21 +158,35 @@ fn draw_stats(f: &mut Frame, area: Rect, app: &App) {
             Span::raw("Total: "),
             Span::styled(
                 format!("{}", app.results.total_requests()),
-                Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
             Span::raw("Success: "),
             Span::styled(
-                format!("{} ({:.1}%)", app.results.success_count(), app.results.success_rate()),
+                format!(
+                    "{} ({:.1}%)",
+                    app.results.success_count(),
+                    app.results.success_rate()
+                ),
                 Style::default().fg(Color::Green),
             ),
         ]),
         Line::from(vec![
             Span::raw("Failed: "),
             Span::styled(
-                format!("{} ({:.1}%)", app.results.failure_count(), 100.0 - app.results.success_rate()),
-                Style::default().fg(if app.results.failure_count() > 0 { Color::Red } else { Color::White }),
+                format!(
+                    "{} ({:.1}%)",
+                    app.results.failure_count(),
+                    100.0 - app.results.success_rate()
+                ),
+                Style::default().fg(if app.results.failure_count() > 0 {
+                    Color::Red
+                } else {
+                    Color::White
+                }),
             ),
         ]),
     ];
@@ -206,29 +243,46 @@ fn draw_histogram(f: &mut Frame, area: Rect, title: &str, p50: f64, p95: f64, p9
     let lines = vec![
         Line::from(vec![
             Span::styled("p50: ", Style::default().fg(Color::Green)),
-            Span::styled(format!("{:>6.0}ms ", p50), Style::default().fg(Color::Green)),
-            Span::styled(make_bar(p50_bar_len, bar_width / 2), Style::default().fg(Color::Green)),
+            Span::styled(
+                format!("{:>6.0}ms ", p50),
+                Style::default().fg(Color::Green),
+            ),
+            Span::styled(
+                make_bar(p50_bar_len, bar_width / 2),
+                Style::default().fg(Color::Green),
+            ),
         ]),
         Line::from(vec![
             Span::styled("p95: ", Style::default().fg(Color::Yellow)),
-            Span::styled(format!("{:>6.0}ms ", p95), Style::default().fg(Color::Yellow)),
-            Span::styled(make_bar(p95_bar_len, bar_width / 2), Style::default().fg(Color::Yellow)),
+            Span::styled(
+                format!("{:>6.0}ms ", p95),
+                Style::default().fg(Color::Yellow),
+            ),
+            Span::styled(
+                make_bar(p95_bar_len, bar_width / 2),
+                Style::default().fg(Color::Yellow),
+            ),
         ]),
         Line::from(vec![
             Span::styled("p99: ", Style::default().fg(Color::Red)),
             Span::styled(format!("{:>6.0}ms ", p99), Style::default().fg(Color::Red)),
-            Span::styled(make_bar(p99_bar_len, bar_width / 2), Style::default().fg(Color::Red)),
+            Span::styled(
+                make_bar(p99_bar_len, bar_width / 2),
+                Style::default().fg(Color::Red),
+            ),
         ]),
     ];
 
-    let paragraph = Paragraph::new(lines)
-        .block(Block::default().borders(Borders::ALL).title(title));
+    let paragraph =
+        Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title(title));
 
     f.render_widget(paragraph, area);
 }
 
 fn draw_sparkline(f: &mut Frame, area: Rect, app: &App) {
-    let data: Vec<u64> = app.results.rps_samples()
+    let data: Vec<u64> = app
+        .results
+        .rps_samples()
         .iter()
         .map(|&v| v as u64)
         .collect();
@@ -248,12 +302,7 @@ fn draw_errors(f: &mut Frame, area: Rect, app: &App) {
     } else {
         error_breakdown
             .iter()
-            .map(|(k, v)| {
-                Span::styled(
-                    format!("{}: {} ", k, v),
-                    Style::default().fg(Color::Red),
-                )
-            })
+            .map(|(k, v)| Span::styled(format!("{}: {} ", k, v), Style::default().fg(Color::Red)))
             .collect()
     };
 

@@ -1,10 +1,12 @@
+mod artifacts;
 mod otel;
 mod prometheus;
-mod artifacts;
 
-pub use otel::{init_otel, init_tracing_only, shutdown_otel, LlmSpanAttributes};
-pub use prometheus::{init_prometheus, record_request, update_load_gauges, inc_active_requests, dec_active_requests};
 pub use artifacts::*;
+pub use otel::{init_otel, init_tracing_only, shutdown_otel, LlmSpanAttributes};
+pub use prometheus::{
+    dec_active_requests, inc_active_requests, init_prometheus, record_request, update_load_gauges,
+};
 
 use metrics_exporter_prometheus::PrometheusHandle;
 use simllm_core::config::ObservabilityConfig;

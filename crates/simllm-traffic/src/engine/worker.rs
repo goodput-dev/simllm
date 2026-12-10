@@ -1,8 +1,8 @@
 //! Traffic worker - simulates a single user.
 
 use futures_util::StreamExt;
-use rand::SeedableRng;
 use rand::RngExt;
+use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -135,9 +135,11 @@ impl TrafficWorker {
             // Update session if successful
             if result.success {
                 if let Some(ref mut session) = self.session {
-                    let user_msg = prompt.messages.last().cloned().unwrap_or_else(|| {
-                        ChatMessage::user("...")
-                    });
+                    let user_msg = prompt
+                        .messages
+                        .last()
+                        .cloned()
+                        .unwrap_or_else(|| ChatMessage::user("..."));
                     let assistant_msg = ChatMessage::assistant("...");
                     session.record_turn(user_msg, assistant_msg);
                 }
@@ -160,7 +162,11 @@ impl TrafficWorker {
         use rand::Rng;
 
         let should_new_session = self.session.is_none()
-            || self.session.as_ref().map(|s| s.should_end()).unwrap_or(true)
+            || self
+                .session
+                .as_ref()
+                .map(|s| s.should_end())
+                .unwrap_or(true)
             || self.rng.random::<f64>() < self.persona.session.new_session_probability;
 
         if should_new_session {
@@ -257,7 +263,8 @@ impl TrafficWorker {
                     match chunk_result {
                         Ok(chunk) => {
                             if chunk.is_first && ttft_ms.is_none() {
-                                ttft_ms = Some(response.started_at.elapsed().as_secs_f64() * 1000.0);
+                                ttft_ms =
+                                    Some(response.started_at.elapsed().as_secs_f64() * 1000.0);
                                 tracing::trace!(
                                     worker_id = self.id,
                                     ttft_ms = ttft_ms,

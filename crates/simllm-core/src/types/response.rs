@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use super::request::ToolCall;
+use serde::{Deserialize, Serialize};
 
 /// OpenAI-compatible chat completion response
 #[derive(Debug, Clone, Serialize, Deserialize)]

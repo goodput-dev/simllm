@@ -1,20 +1,18 @@
 //! Trace data parsers for JSON and CSV formats
 
-mod json;
 mod csv_parser;
+mod json;
 
-pub use json::parse_json;
 pub use csv_parser::parse_csv;
+pub use json::parse_json;
 
-use crate::trace::TraceDataset;
 use crate::fit::FitterError;
+use crate::trace::TraceDataset;
 use std::path::Path;
 
 /// Parse traces from a file, auto-detecting format by extension
 pub fn parse_file(path: &Path) -> Result<TraceDataset, FitterError> {
-    let extension = path.extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
 
     match extension.to_lowercase().as_str() {
         "json" => parse_json(path),

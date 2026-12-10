@@ -1,5 +1,7 @@
 use rand::{Rng, RngExt};
-use simllm_core::config::{ProviderProfile, DriftConfig, interpolate_drift, interpolate_drift_prob};
+use simllm_core::config::{
+    interpolate_drift, interpolate_drift_prob, DriftConfig, ProviderProfile,
+};
 
 /// Timing calculator for TTFT and ITL with load-aware drift
 pub struct TimingCalculator<'a> {
@@ -9,7 +11,10 @@ pub struct TimingCalculator<'a> {
 
 impl<'a> TimingCalculator<'a> {
     pub fn new(profile: &'a ProviderProfile, current_load: f64) -> Self {
-        Self { profile, current_load }
+        Self {
+            profile,
+            current_load,
+        }
     }
 
     /// Sample time to first token (TTFT) in milliseconds
@@ -39,7 +44,9 @@ impl<'a> TimingCalculator<'a> {
         if let Some(errors) = &self.profile.errors {
             if let Some(rate_limit) = &errors.http.rate_limit {
                 let base_prob = rate_limit.base_prob;
-                let drift_prob = rate_limit.drift.as_ref()
+                let drift_prob = rate_limit
+                    .drift
+                    .as_ref()
                     .map(|d| interpolate_drift_prob(&d.points, self.current_load))
                     .unwrap_or(0.0);
                 let total_prob = base_prob + drift_prob;
@@ -109,7 +116,9 @@ impl<'a> TimingCalculator<'a> {
             if let Some(abort) = &streaming.abort_midstream {
                 if rng.random::<f64>() < abort.probability {
                     // Determine cutoff point
-                    let cutoff_ratio = abort.cutoff_dist.as_ref()
+                    let cutoff_ratio = abort
+                        .cutoff_dist
+                        .as_ref()
                         .map(|d| d.sample(rng))
                         .unwrap_or_else(|| rng.random::<f64>());
                     let abort_at = ((total_tokens as f64) * cutoff_ratio) as u32;
@@ -141,10 +150,10 @@ impl<'a> TimingCalculator<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use simllm_core::config::*;
-    use simllm_core::distribution::Distribution;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
+    use simllm_core::config::*;
+    use simllm_core::distribution::Distribution;
 
     fn create_test_profile() -> ProviderProfile {
         ProviderProfile {
@@ -153,28 +162,48 @@ mod tests {
             model_family: None,
             latency: LatencyConfig {
                 ttft_ms: DistributionWithDrift {
-                    dist: Distribution::Lognormal { p50: 100.0, p95: 500.0 },
+                    dist: Distribution::Lognormal {
+                        p50: 100.0,
+                        p95: 500.0,
+                    },
                     drift: Some(DriftConfig {
                         signal: DriftSignal::Rps,
                         points: vec![
-                            DriftPoint { at: 0.0, add_ms: Some(0.0), prob_add: None },
-                            DriftPoint { at: 100.0, add_ms: Some(500.0), prob_add: None },
+                            DriftPoint {
+                                at: 0.0,
+                                add_ms: Some(0.0),
+                                prob_add: None,
+                            },
+                            DriftPoint {
+                                at: 100.0,
+                                add_ms: Some(500.0),
+                                prob_add: None,
+                            },
                         ],
                     }),
                 },
                 itl_ms: DistributionWithDrift {
-                    dist: Distribution::NormalPos { mean: 20.0, jitter_pct: 30.0 },
+                    dist: Distribution::NormalPos {
+                        mean: 20.0,
+                        jitter_pct: 30.0,
+                    },
                     drift: None,
                 },
             },
             tokens: TokensConfig {
                 input_overhead_tokens: 10,
-                output_len_tokens: Distribution::Negbin { mean: 100.0, dispersion: 0.5 },
+                output_len_tokens: Distribution::Negbin {
+                    mean: 100.0,
+                    dispersion: 0.5,
+                },
             },
             streaming: Some(StreamingConfig {
                 abort_midstream: Some(AbortConfig {
                     probability: 0.1,
-                    cutoff_dist: Some(Distribution::Beta { alpha: 2.0, beta: 8.0 }),
+                    cutoff_dist: Some(Distribution::Beta {
+                        alpha: 2.0,
+                        beta: 8.0,
+                    }),
                 }),
             }),
             errors: Some(ErrorsConfig {

@@ -1,8 +1,8 @@
 use rand::RngExt; // rand 0.10: .random() moved from Rng to the RngExt trait
 use serde::{Deserialize, Serialize};
 
-use crate::distribution::Distribution;
 use super::ConfigError;
+use crate::distribution::Distribution;
 
 /// Bot type configuration
 #[derive(Debug, Clone, Deserialize, Serialize)]

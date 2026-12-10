@@ -102,7 +102,10 @@ pub fn percentile(sorted_values: &[f64], p: f64) -> f64 {
         return 0.0;
     }
     let idx = ((sorted_values.len() as f64) * p) as usize;
-    sorted_values.get(idx.min(sorted_values.len() - 1)).copied().unwrap_or(0.0)
+    sorted_values
+        .get(idx.min(sorted_values.len() - 1))
+        .copied()
+        .unwrap_or(0.0)
 }
 
 #[cfg(test)]

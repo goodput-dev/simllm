@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use simllm_core::config::{ProviderProfile, BotConfig};
-use super::{Store, StoreError, schema};
+use super::{schema, Store, StoreError};
+use simllm_core::config::{BotConfig, ProviderProfile};
 
 /// Cached parsed configuration
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -52,13 +52,18 @@ impl<'a> ConfigCacheStore<'a> {
     /// Save config cache
     pub fn save(&self, cache: &ConfigCache) -> Result<(), StoreError> {
         let bytes = schema::serialize(cache)?;
-        self.store.config().insert(cache.config_hash.as_bytes(), bytes)?;
+        self.store
+            .config()
+            .insert(cache.config_hash.as_bytes(), bytes)?;
         Ok(())
     }
 
     /// Check if config is cached and fresh
     pub fn is_cached(&self, config_hash: &str) -> bool {
-        self.store.config().contains_key(config_hash.as_bytes()).unwrap_or(false)
+        self.store
+            .config()
+            .contains_key(config_hash.as_bytes())
+            .unwrap_or(false)
     }
 
     /// Clear all cached configs
@@ -81,7 +86,7 @@ pub fn compute_config_hash(content: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use simllm_core::config::{LatencyConfig, DistributionWithDrift, TokensConfig};
+    use simllm_core::config::{DistributionWithDrift, LatencyConfig, TokensConfig};
     use simllm_core::distribution::Distribution;
 
     #[test]
@@ -95,17 +100,26 @@ mod tests {
             model_family: None,
             latency: LatencyConfig {
                 ttft_ms: DistributionWithDrift {
-                    dist: Distribution::Lognormal { p50: 100.0, p95: 500.0 },
+                    dist: Distribution::Lognormal {
+                        p50: 100.0,
+                        p95: 500.0,
+                    },
                     drift: None,
                 },
                 itl_ms: DistributionWithDrift {
-                    dist: Distribution::NormalPos { mean: 20.0, jitter_pct: 30.0 },
+                    dist: Distribution::NormalPos {
+                        mean: 20.0,
+                        jitter_pct: 30.0,
+                    },
                     drift: None,
                 },
             },
             tokens: TokensConfig {
                 input_overhead_tokens: 10,
-                output_len_tokens: Distribution::Negbin { mean: 100.0, dispersion: 0.5 },
+                output_len_tokens: Distribution::Negbin {
+                    mean: 100.0,
+                    dispersion: 0.5,
+                },
             },
             streaming: None,
             errors: None,
@@ -113,11 +127,7 @@ mod tests {
             pricing: None,
         };
 
-        let cache = ConfigCache::new(
-            "abc123".to_string(),
-            vec![profile],
-            vec![],
-        );
+        let cache = ConfigCache::new("abc123".to_string(), vec![profile], vec![]);
 
         // Save and retrieve
         cache_store.save(&cache).unwrap();

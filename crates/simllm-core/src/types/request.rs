@@ -67,15 +67,13 @@ impl MessageContent {
     pub fn as_text(&self) -> Option<&str> {
         match self {
             MessageContent::Text(s) => Some(s),
-            MessageContent::Parts(parts) => {
-                parts.iter().find_map(|p| {
-                    if let ContentPart::Text { text } = p {
-                        Some(text.as_str())
-                    } else {
-                        None
-                    }
-                })
-            }
+            MessageContent::Parts(parts) => parts.iter().find_map(|p| {
+                if let ContentPart::Text { text } = p {
+                    Some(text.as_str())
+                } else {
+                    None
+                }
+            }),
         }
     }
 }
@@ -132,7 +130,11 @@ pub struct FunctionCall {
 #[serde(untagged)]
 pub enum ToolChoice {
     Mode(String), // "none", "auto", "required"
-    Specific { #[serde(rename = "type")] tool_type: String, function: ToolChoiceFunction },
+    Specific {
+        #[serde(rename = "type")]
+        tool_type: String,
+        function: ToolChoiceFunction,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -158,12 +160,15 @@ impl ChatCompletionRequest {
             if let Some(content) = &msg.content {
                 let text = match content {
                     MessageContent::Text(s) => s.len(),
-                    MessageContent::Parts(parts) => parts.iter().map(|p| {
-                        match p {
-                            ContentPart::Text { text } => text.len(),
-                            ContentPart::ImageUrl { .. } => 85, // Fixed token cost for images
-                        }
-                    }).sum(),
+                    MessageContent::Parts(parts) => parts
+                        .iter()
+                        .map(|p| {
+                            match p {
+                                ContentPart::Text { text } => text.len(),
+                                ContentPart::ImageUrl { .. } => 85, // Fixed token cost for images
+                            }
+                        })
+                        .sum(),
                 };
                 tokens += (text / 4) as u32;
             }
