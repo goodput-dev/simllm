@@ -60,11 +60,7 @@ impl UserSession {
 
         // Check timeout
         let timeout = std::time::Duration::from_secs(self.timeout_secs);
-        if self.last_activity.elapsed() > timeout {
-            return true;
-        }
-
-        false
+        self.last_activity.elapsed() > timeout
     }
 
     /// Record a turn in the session
