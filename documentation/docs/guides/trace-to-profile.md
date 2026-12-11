@@ -55,7 +55,7 @@ SimLLM gives you two ways to fit a profile from traces:
 | Path | Tool | When to use |
 |------|------|-------------|
 | **Native fitter** | `simllm fit` (the `simllm-fitter` crate) | You have a trace file (`.json` or `.csv`) and want a profile YAML straight from the SimLLM binary — no Python. |
-| **Analysis script** | [`scripts/analyze_traces.py`](https://github.com/cognisoc/simllm/blob/main/scripts/analyze_traces.py) | Quick exploratory analysis of a JSONL file with printed percentiles. |
+| **Analysis script** | [`scripts/analyze_traces.py`](https://github.com/goodput-dev/simllm/blob/main/scripts/analyze_traces.py) | Quick exploratory analysis of a JSONL file with printed percentiles. |
 
 To *collect* the traces in the first place, you can also run SimLLM's recording
 proxy in front of your real provider:

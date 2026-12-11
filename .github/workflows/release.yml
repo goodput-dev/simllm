@@ -102,4 +102,4 @@ jobs:
             ### Supply-chain provenance
             Every artifact is cosign-signed (keyless, recorded in Rekor), ships a
             CycloneDX SBOM, and carries a SLSA build-provenance attestation. See
-            [docs/PROVENANCE.md](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md).
+            [docs/PROVENANCE.md](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md).

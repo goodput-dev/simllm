@@ -2,7 +2,7 @@
 
 SimLLM is test infrastructure — but test infrastructure is still infrastructure. It gets installed into CI pipelines, developer laptops, and air-gapped test environments, so it is a supply-chain entry point like any other dependency. SimLLM is built to be one you can **verify**, not just trust.
 
-This is the same trust posture as its companion gateway, [UltraLLM](https://github.com/cognisoc/ultrallm), so the story is independently checkable on both sides.
+This is the same trust posture as its companion gateway, [UltraLLM](https://github.com/goodput-dev/ultrallm), so the story is independently checkable on both sides.
 
 ## Why a test tool's supply chain matters
 
@@ -58,7 +58,7 @@ cosign verify-blob \
   simllm-<tag>-<target>.tar.gz
 
 # 3. SLSA build provenance
-gh attestation verify simllm-<tag>-<target>.tar.gz --owner cognisoc
+gh attestation verify simllm-<tag>-<target>.tar.gz --owner goodput-dev
 ```
 
 See `docs/PROVENANCE.md` in the repository for the authoritative verification steps.

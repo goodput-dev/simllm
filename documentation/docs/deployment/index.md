@@ -13,8 +13,8 @@ air-gapped test environments.
 !!! note "Trustworthy by design"
     Release binaries and container images are **cosign-signed** and ship with a
     CycloneDX SBOM and SLSA build provenance, so you can verify what you deploy
-    before it lands in a pipeline. See [Supply-Chain Provenance](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md)
-    and [`SECURITY.md`](https://github.com/cognisoc/simllm/blob/main/SECURITY.md).
+    before it lands in a pipeline. See [Supply-Chain Provenance](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md)
+    and [`SECURITY.md`](https://github.com/goodput-dev/simllm/blob/main/SECURITY.md).
 
 ## Deployment Options
 

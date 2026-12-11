@@ -11,7 +11,7 @@ you integrate it by **substituting the provider base URL** for SimLLM's address
 authenticate — it is a synthetic upstream that never calls out).
 
 This makes SimLLM the trustworthy testing companion to gateways like
-[**UltraLLM**](https://github.com/cognisoc/ultrallm), LiteLLM, and Portkey: it
+[**UltraLLM**](https://github.com/goodput-dev/ultrallm), LiteLLM, and Portkey: it
 exercises the gateway under realistic latency, streaming, error, and cost
 behavior without spending on real providers.
 
@@ -31,7 +31,7 @@ The model name a client requests must map (through the gateway) to a SimLLM
 ## Ready-Made Compose Templates
 
 SimLLM ships layered Docker Compose templates under
-[`docker/templates/`](https://github.com/cognisoc/simllm/tree/main/docker/templates):
+[`docker/templates/`](https://github.com/goodput-dev/simllm/tree/main/docker/templates):
 
 | Template | Gateway image |
 |----------|---------------|
@@ -46,7 +46,7 @@ so the gateway starts only once SimLLM passes its `/health` check.
 
 [LiteLLM](https://github.com/BerriAI/litellm) is a popular OpenAI-compatible
 proxy. SimLLM bundles a working config at
-[`docker/configs/litellm_config.yaml`](https://github.com/cognisoc/simllm/blob/main/docker/configs/litellm_config.yaml)
+[`docker/configs/litellm_config.yaml`](https://github.com/goodput-dev/simllm/blob/main/docker/configs/litellm_config.yaml)
 that routes every model to SimLLM:
 
 ```yaml
@@ -176,7 +176,7 @@ const portkey = new Portkey({
 ## UltraLLM and Other OpenAI-Compatible Gateways
 
 Any gateway that lets you set a provider `base_url` (or `api_base`) works the
-same way. For [UltraLLM](https://github.com/cognisoc/ultrallm), which uses a
+same way. For [UltraLLM](https://github.com/goodput-dev/ultrallm), which uses a
 LiteLLM-compatible `model_list`, point a model's `api_base` at SimLLM:
 
 ```yaml
