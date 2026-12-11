@@ -16,7 +16,7 @@
 simllm is a synthetic upstream LLM provider. Point your gateway, SDK or test suite at it instead of OpenAI or Anthropic and it answers like a real model under load: time to first token, token-by-token cadence, 429s and 500s, mid-stream aborts, refusals and cost, all drawn from distributions you configure per "provider profile". It is a single Rust binary that generates everything locally and never calls out.
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Terminal: simllm serve starts with the demo config and lists its OpenAI- and Anthropic-compatible endpoints; a curl request then streams a gpt-4o-mini chat completion as server-sent events, one token per chunk, ending with finish_reason stop and [DONE] (chunk ids and timestamps trimmed)" width="860">
+  <img src="docs/assets/hero.png" alt="Terminal: simllm serve starts with the demo config and lists its OpenAI- and Anthropic-compatible endpoints; a curl request with max_tokens 6 then streams a gpt-4o-mini chat completion as server-sent events, one token per chunk, six tokens, ending with finish_reason length and [DONE] (chunk ids and timestamps trimmed)" width="860">
 </p>
 
 ## Why simllm
@@ -56,13 +56,13 @@ Then put some load on it with the traffic generator and watch the dashboard:
 ```
 
 <p align="center">
-  <img src="docs/assets/traffic-tui.png" alt="simllm-traffic dashboard 42 seconds into a steady-state run with 60 simulated users: RPS 2.6, 89.1% success, TTFT p50 532 ms and p95 2705 ms, 1407 tokens per second; per-model counts for gpt-4, gpt-4o-mini, claude-3-sonnet and error-prone with their errors; memory, CPU, threads and file descriptors of the simllm process; an RPS sparkline; and errors by code (429: 5, 500: 2)" width="860">
+  <img src="docs/assets/traffic-tui.png" alt="simllm-traffic dashboard 39 seconds into a steady-state run with 60 simulated users: RPS 8.5, 95.8% success, TTFT p50 422 ms and p95 2150 ms, 1986 tokens per second; per-model counts for gpt-4, gpt-4o-mini, claude-3-sonnet and error-prone with their errors; memory, CPU, threads and file descriptors of the simllm process; an RPS sparkline; and errors by code (500: 4, 429: 10)" width="860">
 </p>
 
 Everything simllm serves is also on `GET /metrics` in Prometheus format, labelled by profile, bot type and model:
 
 <p align="center">
-  <img src="docs/assets/metrics.png" alt="Terminal: curl of /metrics after a burst of requests showing simllm_errors_total by profile and HTTP code (429 and 500 for the error-prone profile), simllm_requests_total per profile, and the p99 simllm_ttft_seconds per profile" width="860">
+  <img src="docs/assets/metrics.png" alt="Terminal: curl of /metrics after a burst of requests showing simllm_errors_total by profile and HTTP code (429 and 500 from the error-prone profile), simllm_requests_total per profile for the developer bot type, and the p99 simllm_ttft_seconds per profile" width="860">
 </p>
 
 ## Features

@@ -9,7 +9,11 @@ SERVER_PID=""
 mkdir -p "$ASSETS"
 
 cleanup() {
-  [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
+  if [ -n "$SERVER_PID" ]; then
+    pkill -P "$SERVER_PID" 2>/dev/null || true   # simllm under script(1)
+    kill "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+  fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -20,7 +24,11 @@ prompt() { printf '\033[92m$ \033[0m\033[1m%s\033[0m\n' "$*"; }
 # start_server LOGFILE: runs simllm under a pty (so its log keeps colours)
 start_server() {
   local log="$1"
-  (cd "$ROOT" && script -qefc "$BIN/simllm serve --config examples/demo/simllm.yaml --listen 127.0.0.1:$PORT --storage $WORK/data" "$log") >/dev/null 2>&1 &
+  if curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
+    echo "port $PORT is already serving; set SIMLLM_SHOT_PORT" >&2
+    exit 1
+  fi
+  (cd "$ROOT" && exec script -qefc "$BIN/simllm serve --config examples/demo/simllm.yaml --listen 127.0.0.1:$PORT --storage $WORK/data" "$log") >/dev/null 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 50); do
     curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && return 0
