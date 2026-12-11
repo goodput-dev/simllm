@@ -1,0 +1,6 @@
+target/
+.git/
+.venv*/
+logs/
+simllm_data/
+documentation/site/

@@ -1,0 +1,59 @@
+# Traffic config used for the README captures: drives simllm directly
+# (no gateway in between) with short think times so the dashboard fills quickly.
+seed: 42
+
+gateway:
+  gateway_type: direct
+  url: "http://127.0.0.1:19081"
+
+personas:
+  - name: developer
+    weight: 0.5
+    concurrent_users: 30
+    behavior:
+      think_time:
+        type: fixed
+        seconds: 0.2
+    prompt_categories: [coding, debugging]
+    session:
+      turns: { dist: negbin, mean: 4, dispersion: 0.5 }
+      maintain_context: true
+
+  - name: power_user
+    weight: 0.5
+    concurrent_users: 30
+    behavior:
+      think_time:
+        type: fixed
+        seconds: 0.1
+    prompt_categories: [coding, analysis, tool_use]
+    session:
+      turns: { dist: negbin, mean: 8, dispersion: 0.2 }
+      maintain_context: true
+
+prompts:
+  use_builtins: true
+
+model_selection:
+  models:
+    - name: "gpt-4"
+      weight: 0.4
+    - name: "gpt-4o-mini"
+      weight: 0.3
+    - name: "claude-3-sonnet"
+      weight: 0.2
+    - name: "error-prone"
+      weight: 0.1
+  strategy:
+    type: weighted
+
+scenario:
+  name: steady-state
+  duration: 1m
+
+monitoring:
+  prometheus:
+    enabled: false
+    port: 19091
+  tui:
+    enabled: false   # turn on with --tui
