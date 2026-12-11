@@ -4,39 +4,31 @@ Install SimLLM using pre-built binaries, Docker, or build from source.
 
 ## Pre-built Binaries
 
-Download the latest release for your platform:
+Each tagged release publishes one archive per target, named
+`simllm-<tag>-<target>.tar.gz`, containing the `simllm` and `simllm-traffic`
+binaries. Targets:
 
-=== "Linux (x86_64)"
+| Platform | `<target>` |
+|---|---|
+| Linux x86_64 (glibc) | `x86_64-unknown-linux-gnu` |
+| Linux x86_64 (static, musl) | `x86_64-unknown-linux-musl` |
+| macOS Apple Silicon | `aarch64-apple-darwin` |
 
-    ```bash
-    curl -LO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-linux-amd64
-    chmod +x simllm-linux-amd64
-    mv simllm-linux-amd64 /usr/local/bin/simllm
-    ```
+Pick the tag from the [releases page](https://github.com/goodput-dev/simllm/releases), then:
 
-=== "Linux (ARM64)"
+```bash
+TAG=v0.1.0                          # the release you want
+TARGET=x86_64-unknown-linux-gnu     # from the table above
+curl -LO https://github.com/goodput-dev/simllm/releases/download/$TAG/simllm-$TAG-$TARGET.tar.gz
+curl -LO https://github.com/goodput-dev/simllm/releases/download/$TAG/SHA256SUMS.txt
+sha256sum --ignore-missing -c SHA256SUMS.txt
+tar xzf simllm-$TAG-$TARGET.tar.gz
+sudo mv simllm simllm-traffic /usr/local/bin/
+```
 
-    ```bash
-    curl -LO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-linux-arm64
-    chmod +x simllm-linux-arm64
-    mv simllm-linux-arm64 /usr/local/bin/simllm
-    ```
-
-=== "macOS (Apple Silicon)"
-
-    ```bash
-    curl -LO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-darwin-arm64
-    chmod +x simllm-darwin-arm64
-    mv simllm-darwin-arm64 /usr/local/bin/simllm
-    ```
-
-=== "macOS (Intel)"
-
-    ```bash
-    curl -LO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-darwin-amd64
-    chmod +x simllm-darwin-amd64
-    mv simllm-darwin-amd64 /usr/local/bin/simllm
-    ```
+Every archive is also cosign-signed with an SBOM and SLSA provenance; see
+[verifying a release](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md).
+Other platforms (Linux ARM64, macOS Intel, Windows): build from source.
 
 Verify the installation:
 
@@ -46,26 +38,22 @@ simllm --version
 
 ## Docker
 
-Pull the official Docker image:
+No container image is published yet. Build one from the repository's Dockerfile:
 
 ```bash
-docker pull simllm/simllm:latest
-```
-
-Run with a configuration file:
-
-```bash
+docker build -f docker/Dockerfile -t simllm .
 docker run -p 8080:8080 \
-  -v $(pwd)/simllm.yaml:/config/simllm.yaml \
-  simllm/simllm:latest \
-  --config /config/simllm.yaml
+  -v $(pwd)/simllm.example.yaml:/etc/simllm/config.yaml \
+  simllm
 ```
+
+The image's default command is `simllm serve --config /etc/simllm/config.yaml`.
 
 ## Build from Source
 
 ### Prerequisites
 
-- Rust 1.75 or later
+- A recent stable Rust toolchain
 - Cargo
 
 ### Build Steps
@@ -75,10 +63,10 @@ docker run -p 8080:8080 \
 git clone https://github.com/goodput-dev/simllm
 cd simllm
 
-# Build in release mode
-cargo build --release
+# Build in release mode (both binaries)
+cargo build --release --bins
 
-# The binary is at target/release/simllm
+# The binaries are target/release/simllm and target/release/simllm-traffic
 ./target/release/simllm --version
 ```
 
@@ -103,7 +91,7 @@ simllm --version
 simllm --help
 
 # Start with example config
-simllm --config simllm.example.yaml
+simllm serve --config simllm.example.yaml
 ```
 
 ## Next Steps

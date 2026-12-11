@@ -40,7 +40,7 @@ jobs:
         run: |
           cd target/${{ matrix.target }}/release
           tar czvf ../../../simllm-${{ github.ref_name }}-${{ matrix.target }}.tar.gz \
-            simllm simllm-proxy simllm-traffic 2>/dev/null || \
+            simllm simllm-traffic 2>/dev/null || \
             tar czvf ../../../simllm-${{ github.ref_name }}-${{ matrix.target }}.tar.gz simllm
           cd -
       - uses: actions/upload-artifact@v7
