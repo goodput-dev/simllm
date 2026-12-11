@@ -131,6 +131,29 @@ impl ChatCompletionChunk {
         }
     }
 
+    /// Create the usage-only chunk sent when `stream_options.include_usage` is set
+    pub fn new_usage(
+        request_id: &str,
+        model: &str,
+        created: u64,
+        prompt_tokens: u32,
+        completion_tokens: u32,
+    ) -> Self {
+        Self {
+            id: format!("chatcmpl-{}", request_id),
+            object: "chat.completion.chunk".to_string(),
+            created,
+            model: model.to_string(),
+            choices: vec![],
+            system_fingerprint: None,
+            usage: Some(ChunkUsage {
+                prompt_tokens,
+                completion_tokens,
+                total_tokens: prompt_tokens + completion_tokens,
+            }),
+        }
+    }
+
     /// Create a final chunk with usage information
     pub fn new_final_with_usage(
         request_id: &str,

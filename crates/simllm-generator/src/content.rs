@@ -294,6 +294,23 @@ impl ContentGenerator {
     pub fn tokenize(content: &str) -> Vec<String> {
         content.split_whitespace().map(|s| s.to_string()).collect()
     }
+
+    /// Number of tokens in `content`, counted the same way as `tokenize`
+    pub fn count_tokens(content: &str) -> u32 {
+        content.split_whitespace().count() as u32
+    }
+
+    /// Keep at most `max_tokens` tokens of `content`
+    pub fn truncate(content: &str, max_tokens: usize) -> String {
+        if content.split_whitespace().count() <= max_tokens {
+            return content.to_string();
+        }
+        content
+            .split_whitespace()
+            .take(max_tokens)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 #[cfg(test)]

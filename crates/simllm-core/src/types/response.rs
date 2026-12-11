@@ -116,6 +116,14 @@ impl ChatCompletionResponse {
         }
     }
 
+    /// Set the finish_reason of every choice (e.g. "length" when max_tokens cut it short)
+    pub fn with_finish_reason(mut self, finish_reason: &str) -> Self {
+        for choice in &mut self.choices {
+            choice.finish_reason = Some(finish_reason.to_string());
+        }
+        self
+    }
+
     /// Create a refusal response
     pub fn new_refusal(
         request_id: String,
