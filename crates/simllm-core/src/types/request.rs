@@ -11,6 +11,11 @@ pub struct ChatCompletionRequest {
     pub temperature: Option<f64>,
     #[serde(default)]
     pub max_tokens: Option<u32>,
+    /// Newer OpenAI name for the output limit; takes precedence over `max_tokens`
+    #[serde(default)]
+    pub max_completion_tokens: Option<u32>,
+    #[serde(default)]
+    pub stream_options: Option<StreamOptions>,
     #[serde(default)]
     pub top_p: Option<f64>,
     #[serde(default)]
@@ -31,6 +36,14 @@ pub struct ChatCompletionRequest {
     pub response_format: Option<ResponseFormat>,
     #[serde(default)]
     pub seed: Option<u64>,
+}
+
+/// Streaming options (`stream_options`)
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct StreamOptions {
+    /// Send a final chunk with token usage before `[DONE]`
+    #[serde(default)]
+    pub include_usage: bool,
 }
 
 /// Stop sequence can be a single string or array
@@ -152,6 +165,18 @@ pub struct ResponseFormat {
 }
 
 impl ChatCompletionRequest {
+    /// The client's output token limit: `max_completion_tokens`, else `max_tokens`
+    pub fn output_token_limit(&self) -> Option<u32> {
+        self.max_completion_tokens.or(self.max_tokens)
+    }
+
+    /// Whether the client asked for a usage chunk at the end of the stream
+    pub fn include_usage(&self) -> bool {
+        self.stream_options
+            .as_ref()
+            .is_some_and(|o| o.include_usage)
+    }
+
     /// Estimate input token count (simplified)
     pub fn estimate_input_tokens(&self) -> u32 {
         let mut tokens = 0u32;

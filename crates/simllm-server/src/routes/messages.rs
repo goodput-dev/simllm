@@ -18,7 +18,7 @@ use futures_util::{Stream, StreamExt};
 use tracing::{info, instrument, warn, Span};
 
 use simllm_core::types::anthropic::{AnthropicErrorResponse, MessagesRequest, MessagesResponse};
-use simllm_generator::{GeneratorError, TokenStreamGenerator};
+use simllm_generator::{ContentGenerator, GeneratorError, OutputBudget, TokenStreamGenerator};
 use simllm_telemetry::{dec_active_requests, inc_active_requests, record_request};
 
 use crate::middleware::load_tracker::RequestGuard;
@@ -92,8 +92,9 @@ pub async fn messages(
     let input_tokens = request.estimate_input_tokens() + profile.tokens.input_overhead_tokens;
     let mut generator = TokenStreamGenerator::new(seed, profile.clone(), current_rps);
 
-    // Claude API requires max_tokens
-    let output_tokens = std::cmp::min(request.max_tokens, generator.sample_output_tokens());
+    // Claude API requires max_tokens; cap the sampled length at it
+    let budget = generator.output_budget(Some(request.max_tokens));
+    let output_tokens = budget.tokens;
 
     span.record("input_tokens", input_tokens);
     span.record("output_tokens", output_tokens);
@@ -132,7 +133,7 @@ pub async fn messages(
             bot.name.clone(),
             request.model.clone(),
             generator,
-            output_tokens,
+            budget,
             input_tokens,
             start_time,
             profile.pricing.clone(),
@@ -151,6 +152,9 @@ pub async fn messages(
 
                 span.record("ttft_ms", ttft_ms);
                 span.record("itl_ms_avg", itl_avg);
+
+                // Report what was actually generated (degraded modes can be shorter)
+                let output_tokens = ContentGenerator::count_tokens(&content).min(output_tokens);
 
                 // Calculate cost if pricing is configured
                 let cost_usd = profile
@@ -174,7 +178,12 @@ pub async fn messages(
                 );
                 dec_active_requests();
 
-                let response = MessagesResponse::new_text(
+                let new_response = if budget.length_limited {
+                    MessagesResponse::new_max_tokens
+                } else {
+                    MessagesResponse::new_text
+                };
+                let response = new_response(
                     request_id,
                     request.model,
                     content,
@@ -217,7 +226,7 @@ fn generate_anthropic_sse_stream(
     bot_type: String,
     model: String,
     generator: TokenStreamGenerator,
-    output_tokens: u32,
+    budget: OutputBudget,
     input_tokens: u32,
     start_time: Instant,
     pricing: Option<simllm_core::config::PricingConfig>,
@@ -229,10 +238,11 @@ fn generate_anthropic_sse_stream(
         // 2. Send content_block_start event (index 0 for text)
         yield Ok(sse_anthropic::content_block_start_event(0));
 
-        let token_stream = generator.generate_stream(
+        let token_stream = generator.generate_stream_limited(
             request_id.clone(),
             model.clone(),
-            output_tokens,
+            budget.tokens,
+            budget.length_limited,
         );
         let mut token_stream = pin!(token_stream);
 

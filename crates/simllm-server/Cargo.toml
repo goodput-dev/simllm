@@ -39,3 +39,6 @@ metrics-exporter-prometheus = { workspace = true }
 rand = { workspace = true }
 rand_chacha = { workspace = true }
 mimalloc = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }

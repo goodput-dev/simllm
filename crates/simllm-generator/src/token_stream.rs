@@ -18,6 +18,41 @@ pub struct TokenChunk {
     pub finish_reason: Option<String>,
 }
 
+/// How many output tokens a response gets, and whether a client limit cut it short.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutputBudget {
+    /// Tokens to generate; never more than the client's limit.
+    pub tokens: u32,
+    /// True when the profile wanted more tokens than the client allowed, so the
+    /// response must end with finish_reason "length" (Anthropic: "max_tokens").
+    pub length_limited: bool,
+}
+
+impl OutputBudget {
+    /// Cap a sampled length at an optional client limit (`max_tokens` and friends).
+    pub fn new(sampled: u32, limit: Option<u32>) -> Self {
+        match limit {
+            Some(max) if sampled > max => Self {
+                tokens: max,
+                length_limited: true,
+            },
+            _ => Self {
+                tokens: sampled,
+                length_limited: false,
+            },
+        }
+    }
+
+    /// OpenAI finish_reason for a response that ran to its budget.
+    pub fn finish_reason(&self) -> &'static str {
+        if self.length_limited {
+            "length"
+        } else {
+            "stop"
+        }
+    }
+}
+
 /// Generator for streaming token responses
 pub struct TokenStreamGenerator {
     rng: ChaCha8Rng,
@@ -43,6 +78,11 @@ impl TokenStreamGenerator {
             .tokens
             .output_len_tokens
             .sample_u32(&mut self.rng)
+    }
+
+    /// Sample an output length from the profile and cap it at the client's limit.
+    pub fn output_budget(&mut self, limit: Option<u32>) -> OutputBudget {
+        OutputBudget::new(self.sample_output_tokens(), limit)
     }
 
     /// Check for pre-flight errors (before any tokens are sent)
@@ -92,6 +132,8 @@ impl TokenStreamGenerator {
             let content =
                 self.content_generator
                     .generate_degraded(&mut self.rng, &mode, output_tokens);
+            // Degraded modes may produce fixed text; never exceed the budget.
+            let content = ContentGenerator::truncate(&content, output_tokens as usize);
             return Ok((content, ttft_ms, 0.0));
         }
 
@@ -113,12 +155,24 @@ impl TokenStreamGenerator {
         Ok((content, ttft_ms, avg_itl))
     }
 
-    /// Generate a streaming response
+    /// Generate a streaming response that ends with finish_reason "stop"
     pub fn generate_stream(
+        self,
+        request_id: String,
+        model: String,
+        output_tokens: u32,
+    ) -> impl Stream<Item = Result<TokenChunk, GeneratorError>> {
+        self.generate_stream_limited(request_id, model, output_tokens, false)
+    }
+
+    /// Generate a streaming response of at most `output_tokens` content tokens.
+    /// When `length_limited` is true the final chunk carries finish_reason "length".
+    pub fn generate_stream_limited(
         mut self,
         _request_id: String,
         _model: String,
         output_tokens: u32,
+        length_limited: bool,
     ) -> impl Stream<Item = Result<TokenChunk, GeneratorError>> {
         stream! {
             let timing = TimingCalculator::new(&self.profile, self.current_load);
@@ -149,9 +203,12 @@ impl TokenStreamGenerator {
                 self.content_generator.generate(&mut self.rng, output_tokens)
             };
 
-            // Tokenize content
-            let tokens = ContentGenerator::tokenize(&content);
-            let tokens_to_emit = abort_at.map(|a| a as usize).unwrap_or(tokens.len());
+            // Tokenize content; never emit more than the budget
+            let mut tokens = ContentGenerator::tokenize(&content);
+            tokens.truncate(output_tokens as usize);
+            let tokens_to_emit = abort_at
+                .map(|a| (a as usize).min(tokens.len()))
+                .unwrap_or(tokens.len());
 
             // Emit first chunk with role
             yield Ok(TokenChunk {
@@ -188,7 +245,7 @@ impl TokenStreamGenerator {
                 content: None,
                 is_first: false,
                 is_final: true,
-                finish_reason: Some("stop".to_string()),
+                finish_reason: Some(if length_limited { "length" } else { "stop" }.to_string()),
             });
         }
     }
@@ -305,6 +362,76 @@ mod tests {
         if let Some(Ok(last)) = last_ok {
             assert!(last.is_final);
         }
+    }
+
+    #[test]
+    fn test_output_budget_caps_at_limit() {
+        assert_eq!(
+            OutputBudget::new(42, Some(40)),
+            OutputBudget {
+                tokens: 40,
+                length_limited: true
+            }
+        );
+        assert_eq!(OutputBudget::new(42, Some(40)).finish_reason(), "length");
+        assert_eq!(
+            OutputBudget::new(40, Some(40)),
+            OutputBudget {
+                tokens: 40,
+                length_limited: false
+            }
+        );
+        assert_eq!(OutputBudget::new(10, None).tokens, 10);
+        assert_eq!(OutputBudget::new(10, None).finish_reason(), "stop");
+    }
+
+    #[tokio::test]
+    async fn test_stream_never_exceeds_budget() {
+        for seed in 0..20 {
+            let mut generator = TokenStreamGenerator::new(seed, create_test_profile(), 0.0);
+            let budget = generator.output_budget(Some(7));
+            assert!(budget.tokens <= 7);
+            let chunks: Vec<_> = generator
+                .generate_stream_limited(
+                    "r".to_string(),
+                    "m".to_string(),
+                    budget.tokens,
+                    budget.length_limited,
+                )
+                .collect()
+                .await;
+            let content_chunks = chunks
+                .iter()
+                .filter(|c| {
+                    matches!(
+                        c,
+                        Ok(TokenChunk {
+                            content: Some(_),
+                            ..
+                        })
+                    )
+                })
+                .count();
+            assert_eq!(content_chunks as u32, budget.tokens, "seed {seed}");
+            let last = chunks.last().unwrap().as_ref().unwrap();
+            assert_eq!(last.finish_reason.as_deref(), Some(budget.finish_reason()));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_degraded_complete_respects_budget() {
+        let mut profile = create_test_profile();
+        profile.quality = Some(QualityConfig {
+            refusal: None,
+            structured_output_invalid_json: None,
+            degrade_modes: Some(vec![DegradeMode {
+                name: "generic_answer".to_string(),
+                prob: 1.0,
+            }]),
+        });
+        let mut generator = TokenStreamGenerator::new(1, profile, 0.0);
+        let (content, _, _) = generator.generate_complete(3, None).await.unwrap();
+        assert_eq!(ContentGenerator::count_tokens(&content), 3);
     }
 
     #[test]
