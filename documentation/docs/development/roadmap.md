@@ -1,6 +1,6 @@
 # Roadmap
 
-This roadmap mirrors [`docs/roadmap.md`](https://github.com/cognisoc/simllm/blob/main/docs/roadmap.md)
+This roadmap mirrors [`docs/roadmap.md`](https://github.com/goodput-dev/simllm/blob/main/docs/roadmap.md)
 in the repository. It is **gateway-first** and focused on maximum realism;
 phases are ordered by dependency rather than by date.
 
@@ -50,7 +50,7 @@ Cheap, legitimate signals that make the trust narrative independently checkable.
 
 **Implemented:** OpenSSF Scorecard, `cargo-deny`, CodeQL, Dependabot, and SLSA
 Build L2 provenance (see
-[`COMPLIANCE_OSSF.md`](https://github.com/cognisoc/simllm/blob/main/docs/COMPLIANCE_OSSF.md)).
+[`COMPLIANCE_OSSF.md`](https://github.com/goodput-dev/simllm/blob/main/docs/COMPLIANCE_OSSF.md)).
 
 **Planned / manual:** OpenSSF Best Practices badge ([bestpractices.dev](https://www.bestpractices.dev)),
 branch protection + signed commits + code scanning, and landscape/awesome-list

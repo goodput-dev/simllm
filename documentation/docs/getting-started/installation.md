@@ -9,7 +9,7 @@ Download the latest release for your platform:
 === "Linux (x86_64)"
 
     ```bash
-    curl -LO https://github.com/example/simllm/releases/latest/download/simllm-linux-amd64
+    curl -LO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-linux-amd64
     chmod +x simllm-linux-amd64
     mv simllm-linux-amd64 /usr/local/bin/simllm
     ```
@@ -17,7 +17,7 @@ Download the latest release for your platform:
 === "Linux (ARM64)"
 
     ```bash
-    curl -LO https://github.com/example/simllm/releases/latest/download/simllm-linux-arm64
+    curl -LO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-linux-arm64
     chmod +x simllm-linux-arm64
     mv simllm-linux-arm64 /usr/local/bin/simllm
     ```
@@ -25,7 +25,7 @@ Download the latest release for your platform:
 === "macOS (Apple Silicon)"
 
     ```bash
-    curl -LO https://github.com/example/simllm/releases/latest/download/simllm-darwin-arm64
+    curl -LO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-darwin-arm64
     chmod +x simllm-darwin-arm64
     mv simllm-darwin-arm64 /usr/local/bin/simllm
     ```
@@ -33,7 +33,7 @@ Download the latest release for your platform:
 === "macOS (Intel)"
 
     ```bash
-    curl -LO https://github.com/example/simllm/releases/latest/download/simllm-darwin-amd64
+    curl -LO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-darwin-amd64
     chmod +x simllm-darwin-amd64
     mv simllm-darwin-amd64 /usr/local/bin/simllm
     ```
@@ -72,7 +72,7 @@ docker run -p 8080:8080 \
 
 ```bash
 # Clone the repository
-git clone https://github.com/example/simllm
+git clone https://github.com/goodput-dev/simllm
 cd simllm
 
 # Build in release mode

@@ -11,7 +11,7 @@ the `simllm-traffic` load generator.
 
 ```bash
 # Clone and build
-git clone https://github.com/cognisoc/simllm.git
+git clone https://github.com/goodput-dev/simllm.git
 cd simllm
 cargo build --release
 
@@ -23,7 +23,7 @@ cargo build --release
 
 Released binaries are cosign-signed and ship with an SBOM and SLSA provenance.
 Verify a download before running it (see
-[Supply-Chain Provenance](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md)):
+[Supply-Chain Provenance](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md)):
 
 ```bash
 sha256sum --check SHA256SUMS.txt
@@ -97,7 +97,7 @@ storage:
   path: ./simllm_data
 ```
 
-See the full annotated [`simllm.example.yaml`](https://github.com/cognisoc/simllm/blob/main/simllm.example.yaml)
+See the full annotated [`simllm.example.yaml`](https://github.com/goodput-dev/simllm/blob/main/simllm.example.yaml)
 for drift, error injection, quality degradation, pricing, and bot types.
 
 ## Development Workflow

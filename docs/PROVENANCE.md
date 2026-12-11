@@ -24,7 +24,7 @@ cosign verify-blob \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   simllm-<tag>-<target>.tar.gz
 
-gh attestation verify simllm-<tag>-<target>.tar.gz --owner cognisoc
+gh attestation verify simllm-<tag>-<target>.tar.gz --owner goodput-dev
 ```
 
 ## SLSA level

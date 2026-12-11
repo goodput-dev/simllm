@@ -40,7 +40,7 @@ simllm/
 
 ```bash
 # Clone
-git clone https://github.com/cognisoc/simllm.git
+git clone https://github.com/goodput-dev/simllm.git
 cd simllm
 
 # Build (produces simllm and simllm-traffic)
@@ -72,5 +72,5 @@ binary with no phone-home, plus cosign-signed releases, a CycloneDX SBOM, and
 SLSA build provenance. Supply-chain posture is gated in CI by `cargo-deny`
 (RUSTSEC advisories + license allow-list + source provenance), CodeQL, and
 OpenSSF Scorecard. See
-[`SECURITY.md`](https://github.com/cognisoc/simllm/blob/main/SECURITY.md) and
-[`docs/PROVENANCE.md`](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md).
+[`SECURITY.md`](https://github.com/goodput-dev/simllm/blob/main/SECURITY.md) and
+[`docs/PROVENANCE.md`](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md).

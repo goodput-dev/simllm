@@ -37,7 +37,7 @@ cargo --version
 ## Clone Repository
 
 ```bash
-git clone https://github.com/cognisoc/simllm.git
+git clone https://github.com/goodput-dev/simllm.git
 cd simllm
 ```
 

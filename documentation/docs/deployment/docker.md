@@ -2,7 +2,7 @@
 
 Running SimLLM in Docker containers.
 
-SimLLM ships a multi-stage [`docker/Dockerfile`](https://github.com/cognisoc/simllm/blob/main/docker/Dockerfile)
+SimLLM ships a multi-stage [`docker/Dockerfile`](https://github.com/goodput-dev/simllm/blob/main/docker/Dockerfile)
 that builds a single `simllm` binary into a minimal `debian:bookworm-slim`
 runtime image running as a non-root user. The image carries no provider
 credentials and makes no outbound calls — SimLLM generates responses locally,
@@ -11,7 +11,7 @@ so containers run fully offline.
 !!! note "Signed images, verifiable supply chain"
     Released artifacts (binaries and images) are **cosign-signed** and published
     with a CycloneDX SBOM and SLSA build provenance. Verify before pulling into
-    CI — see [Supply-Chain Provenance](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md).
+    CI — see [Supply-Chain Provenance](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md).
     When you build locally from the `Dockerfile`, the resulting image inherits
     the same dependency-light, no-phone-home posture.
 
@@ -87,7 +87,7 @@ not via an environment variable.
 ## Docker Compose
 
 SimLLM ships ready-to-use compose templates under
-[`docker/templates/`](https://github.com/cognisoc/simllm/tree/main/docker/templates).
+[`docker/templates/`](https://github.com/goodput-dev/simllm/tree/main/docker/templates).
 They are layered: a base file defines the SimLLM service, and gateway overlays
 add a gateway in front of it.
 
@@ -124,7 +124,7 @@ LITELLM_CONFIG=$(pwd)/docker/configs/litellm_config.yaml \
     up
 ```
 
-The bundled [`docker/configs/litellm_config.yaml`](https://github.com/cognisoc/simllm/blob/main/docker/configs/litellm_config.yaml)
+The bundled [`docker/configs/litellm_config.yaml`](https://github.com/goodput-dev/simllm/blob/main/docker/configs/litellm_config.yaml)
 routes every model (`gpt-4`, `gpt-4o-mini`, `claude-3-sonnet`, `error-prone`,
 `high-load`, …) at `http://simllm:8080/v1` with a fake key — see
 [Gateway Integration](../integration/gateways.md).

@@ -18,7 +18,7 @@ git clone https://github.com/YOUR_USERNAME/simllm.git
 cd simllm
 
 # Add upstream remote
-git remote add upstream https://github.com/cognisoc/simllm.git
+git remote add upstream https://github.com/goodput-dev/simllm.git
 ```
 
 ### Development Setup
@@ -433,4 +433,4 @@ mkdocs serve  # Preview at http://localhost:8000
 ## License
 
 By contributing, you agree that your contributions will be licensed under the
-project's [MIT License](https://github.com/cognisoc/simllm/blob/main/LICENSE).
+project's [MIT License](https://github.com/goodput-dev/simllm/blob/main/LICENSE).

@@ -6,8 +6,8 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/cognisoc/simllm"
-homepage = "https://github.com/cognisoc/simllm"
+repository = "https://github.com/goodput-dev/simllm"
+homepage = "https://simllm.goodput.dev"
 description = "Synthetic LLM provider for gateway testing — a signed, dependency-light, fully-offline realism layer for your LLM infrastructure."
 keywords = ["llm", "gateway", "testing", "synthetic", "simulation"]
 

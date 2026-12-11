@@ -4,7 +4,7 @@
 
 SimLLM is a realism layer for LLM gateways. It acts as a synthetic upstream provider that behaves like real models under load: streaming token timing, refusal and error patterns, cost accounting, and quality degradation. Test your LLM infrastructure without spending money on real providers — and without installing an unverifiable dependency into your CI.
 
-> **The trustworthy companion to [UltraLLM](https://github.com/cognisoc/ultrallm).** A single signed Rust binary with **no telemetry and no external calls** — it generates every response locally and deterministically — shipped with cosign-signed releases, a CycloneDX SBOM, and SLSA build provenance. Safe to drop into CI and air-gapped test environments. See [Trust & Supply Chain](trust/index.md).
+> **The trustworthy companion to [UltraLLM](https://github.com/goodput-dev/ultrallm).** A single signed Rust binary with **no telemetry and no external calls** — it generates every response locally and deterministically — shipped with cosign-signed releases, a CycloneDX SBOM, and SLSA build provenance. Safe to drop into CI and air-gapped test environments. See [Trust & Supply Chain](trust/index.md).
 
 **Zero real tokens spent. Full realism achieved.**
 

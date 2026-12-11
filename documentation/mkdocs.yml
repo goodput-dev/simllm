@@ -1,7 +1,7 @@
 site_name: SimLLM Documentation
 site_description: Synthetic LLM provider for gateway testing
-site_url: https://simllm.dev/
-repo_url: https://github.com/example/simllm
+site_url: https://simllm.goodput.dev/
+repo_url: https://github.com/goodput-dev/simllm
 repo_name: simllm
 
 theme:
@@ -64,7 +64,7 @@ markdown_extensions:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/example/simllm
+      link: https://github.com/goodput-dev/simllm
 
 nav:
   - Home: index.md

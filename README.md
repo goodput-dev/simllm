@@ -10,7 +10,7 @@ SimLLM is a realism layer for LLM gateways. It acts as a synthetic upstream prov
 [![SLSA Build L2](https://img.shields.io/badge/SLSA-Build_L2-blue)](docs/PROVENANCE.md#slsa-level)
 [![Security policy](https://img.shields.io/badge/security-policy-informational)](SECURITY.md)
 
-> The trustworthy companion to [UltraLLM](https://github.com/cognisoc/ultrallm): a synthetic upstream you can drop into CI and air-gapped test environments with confidence. A single signed Rust binary, **no telemetry, no external calls** (it generates responses locally), with cosign-signed releases, a published SBOM, and SLSA build provenance — so your *test* infrastructure isn't a supply-chain blind spot. See [SECURITY.md](SECURITY.md).
+> The trustworthy companion to [UltraLLM](https://github.com/goodput-dev/ultrallm): a synthetic upstream you can drop into CI and air-gapped test environments with confidence. A single signed Rust binary, **no telemetry, no external calls** (it generates responses locally), with cosign-signed releases, a published SBOM, and SLSA build provenance — so your *test* infrastructure isn't a supply-chain blind spot. See [SECURITY.md](SECURITY.md).
 
 ## Table of Contents
 
@@ -53,7 +53,7 @@ Test doubles get installed straight into CI and developer machines, so they are 
 | **No phone-home, offline by design** | synthetic responses are generated locally — SimLLM never calls an external provider or telemetry endpoint; runs air-gapped out of the box |
 | **Supply-chain gating in CI** | `cargo-deny` (RUSTSEC advisories + license allow-list + source provenance) and OpenSSF Scorecard |
 
-This mirrors the trust posture of its companion gateway, [UltraLLM](https://github.com/cognisoc/ultrallm) — see [SECURITY.md](SECURITY.md).
+This mirrors the trust posture of its companion gateway, [UltraLLM](https://github.com/goodput-dev/ultrallm) — see [SECURITY.md](SECURITY.md).
 
 ## Features
 
@@ -110,7 +110,7 @@ This mirrors the trust posture of its companion gateway, [UltraLLM](https://gith
 
 ```bash
 # Clone and build
-git clone https://github.com/example/simllm.git
+git clone https://github.com/goodput-dev/simllm.git
 cd simllm
 cargo build --release
 

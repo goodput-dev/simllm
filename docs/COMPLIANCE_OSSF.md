@@ -1,7 +1,7 @@
 # Open-Source Security Credentials
 
 Free, earned security credentials for SimLLM — the same posture as the companion gateway
-([UltraLLM](https://github.com/cognisoc/ultrallm)), so the trust story is independently
+([UltraLLM](https://github.com/goodput-dev/ultrallm)), so the trust story is independently
 checkable. See [SECURITY.md](../SECURITY.md) and [PROVENANCE.md](PROVENANCE.md).
 
 ## Status

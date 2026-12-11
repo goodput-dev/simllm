@@ -6,9 +6,9 @@ SimLLM is a stateless, dependency-light synthetic provider with no outbound
 calls, so it deploys like any small stateless service. The container's default
 command is `serve --config /etc/simllm/config.yaml`; override `args` to point at
 your mounted config. Build the image from
-[`docker/Dockerfile`](https://github.com/cognisoc/simllm/blob/main/docker/Dockerfile)
+[`docker/Dockerfile`](https://github.com/goodput-dev/simllm/blob/main/docker/Dockerfile)
 or use a signed release image (see
-[Supply-Chain Provenance](https://github.com/cognisoc/simllm/blob/main/docs/PROVENANCE.md)).
+[Supply-Chain Provenance](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md)).
 
 ## Quick Start
 
