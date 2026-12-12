@@ -207,7 +207,7 @@ gateway can reach SimLLM by service name (`http://simllm:8080`).
 ```yaml
 services:
   simllm:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     networks:
       - bench-net
 
@@ -233,7 +233,7 @@ services:
 ```yaml
 services:
   simllm:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     deploy:
       resources:
         limits:
@@ -255,7 +255,7 @@ docker logs --tail 100 simllm  # Last 100 lines
 ```yaml
 services:
   simllm:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     logging:
       driver: json-file
       options:
@@ -272,7 +272,7 @@ Because SimLLM holds no secrets and never calls out, it locks down cleanly:
 ```yaml
 services:
   simllm:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     read_only: true
     security_opt:
       - no-new-privileges:true

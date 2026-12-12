@@ -59,7 +59,7 @@ air-gapped test environments.
         spec:
           containers:
           - name: simllm
-            image: simllm:latest
+            image: ghcr.io/goodput-dev/simllm:latest
             args: ["serve", "--config", "/config/config.yaml"]
             ports:
             - containerPort: 8080

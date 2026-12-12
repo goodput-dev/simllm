@@ -3,6 +3,9 @@ name = "simllm-traffic"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
 description = "Realistic LLM traffic generation for SimLLM demos"
 
 [dependencies]
@@ -10,7 +13,7 @@ description = "Realistic LLM traffic generation for SimLLM demos"
 simllm-core.workspace = true
 
 # HTTP client
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 
 # Async
 tokio.workspace = true

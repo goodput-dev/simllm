@@ -28,11 +28,11 @@ Verify a download before running it (see
 ```bash
 sha256sum --check SHA256SUMS.txt
 cosign verify-blob \
-  --certificate simllm-<tag>-<target>.tar.gz.pem \
-  --signature   simllm-<tag>-<target>.tar.gz.sig \
+  --certificate simllm-<target>.tar.gz.pem \
+  --signature   simllm-<target>.tar.gz.sig \
   --certificate-identity-regexp 'https://github.com/.*/.github/workflows/release.yml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  simllm-<tag>-<target>.tar.gz
+  simllm-<target>.tar.gz
 ```
 
 ## CLI Overview

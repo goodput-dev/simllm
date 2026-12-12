@@ -2,33 +2,52 @@
 
 Install SimLLM using pre-built binaries, Docker, or build from source.
 
+## Install script (Linux, macOS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/goodput-dev/simllm/main/install.sh | sh
+```
+
+The script picks the archive for your OS and CPU, checks it against the published
+`.sha256`, and installs `simllm` and `simllm-traffic` into `~/.local/bin`.
+Environment variables: `INSTALL_DIR` (target directory), `SIMLLM_VERSION`
+(a tag such as `v0.1.0`; default latest), `SIMLLM_LIBC` (`musl`, the default and
+fully static, or `gnu`).
+
+## Homebrew
+
+```bash
+brew install goodput-dev/tap/simllm
+```
+
 ## Pre-built Binaries
 
 Each tagged release publishes one archive per target, named
-`simllm-<tag>-<target>.tar.gz`, containing the `simllm` and `simllm-traffic`
-binaries. Targets:
+`simllm-<target>.tar.gz`, containing `simllm`, `simllm-traffic`, the licence,
+the README and two example configs (`examples/simllm.demo.yaml`,
+`examples/simllm.ci.yaml`). Every archive has a `.sha256` next to it.
 
 | Platform | `<target>` |
 |---|---|
-| Linux x86_64 (glibc) | `x86_64-unknown-linux-gnu` |
+| Linux x86_64 (glibc 2.35+) | `x86_64-unknown-linux-gnu` |
 | Linux x86_64 (static, musl) | `x86_64-unknown-linux-musl` |
+| Linux aarch64 (glibc 2.35+) | `aarch64-unknown-linux-gnu` |
+| Linux aarch64 (static, musl) | `aarch64-unknown-linux-musl` |
+| macOS Intel | `x86_64-apple-darwin` |
 | macOS Apple Silicon | `aarch64-apple-darwin` |
 
-Pick the tag from the [releases page](https://github.com/goodput-dev/simllm/releases), then:
-
 ```bash
-TAG=v0.1.0                          # the release you want
-TARGET=x86_64-unknown-linux-gnu     # from the table above
-curl -LO https://github.com/goodput-dev/simllm/releases/download/$TAG/simllm-$TAG-$TARGET.tar.gz
-curl -LO https://github.com/goodput-dev/simllm/releases/download/$TAG/SHA256SUMS.txt
-sha256sum --ignore-missing -c SHA256SUMS.txt
-tar xzf simllm-$TAG-$TARGET.tar.gz
-sudo mv simllm simllm-traffic /usr/local/bin/
+TARGET=x86_64-unknown-linux-musl     # from the table above
+curl -fLO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-$TARGET.tar.gz
+curl -fLO https://github.com/goodput-dev/simllm/releases/latest/download/simllm-$TARGET.tar.gz.sha256
+sha256sum -c simllm-$TARGET.tar.gz.sha256      # macOS: shasum -a 256 -c
+tar xzf simllm-$TARGET.tar.gz
+mv simllm-$TARGET/simllm simllm-$TARGET/simllm-traffic ~/.local/bin/
 ```
 
 Every archive is also cosign-signed with an SBOM and SLSA provenance; see
 [verifying a release](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md).
-Other platforms (Linux ARM64, macOS Intel, Windows): build from source.
+Windows: build from source.
 
 Verify the installation:
 
@@ -38,16 +57,20 @@ simllm --version
 
 ## Docker
 
-No container image is published yet. Build one from the repository's Dockerfile:
+A multi-arch image (linux/amd64, linux/arm64) is published to GHCR on every release:
 
 ```bash
-docker build -f docker/Dockerfile -t simllm .
-docker run -p 8080:8080 \
-  -v $(pwd)/simllm.example.yaml:/etc/simllm/config.yaml \
-  simllm
+docker run --rm -p 8080:8080 ghcr.io/goodput-dev/simllm                     # demo profiles
+docker run --rm -p 8080:8080 -e SIMLLM_CONFIG=/etc/simllm/ci.yaml \
+  ghcr.io/goodput-dev/simllm                                               # CI fault profiles
+docker run --rm -p 8080:8080 -v "$PWD/simllm.yaml:/etc/simllm/config.yaml:ro" \
+  ghcr.io/goodput-dev/simllm                                               # your own config
 ```
 
-The image's default command is `simllm serve --config /etc/simllm/config.yaml`.
+The image runs `simllm serve` with `SIMLLM_CONFIG=/etc/simllm/config.yaml` (the
+demo config), has a `HEALTHCHECK` on `/health`, and also contains
+`simllm-traffic`. To build it from source instead:
+`docker build -f docker/Dockerfile -t simllm .`
 
 ## Build from Source
 

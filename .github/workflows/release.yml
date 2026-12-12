@@ -1,15 +1,36 @@
 name: Release
 
+# Tag push (v*) builds, signs and publishes a release: binaries for Linux
+# (x86_64/aarch64, gnu and static musl) and macOS (x86_64/aarch64), a .sha256 per
+# archive, SHA256SUMS.txt, an SBOM, cosign signatures, SLSA provenance, the
+# ghcr.io/goodput-dev/simllm image, and (when CARGO_REGISTRY_TOKEN is set) crates.io.
+#
+# Pull requests that touch release files, and manual runs, do a dry run: every
+# build, the image build and `cargo publish --dry-run`, with nothing published.
+
 on:
   push:
     tags:
       - 'v*'
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'docker/Dockerfile.release'
+      - 'install.sh'
+      - 'Cargo.toml'
+      - 'crates/*/Cargo.toml'
+  workflow_dispatch:
 
 # NOTE (SLSA hardening): third-party actions are tag-pinned; pin to full commit SHAs
 # for SLSA L3.
 
 permissions:
   contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Real release only on a tag push; everything else is a dry run.
+  PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
   build:
@@ -20,9 +41,17 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-22.04
           - target: x86_64-unknown-linux-musl
-            os: ubuntu-latest
+            os: ubuntu-22.04
+            musl: true
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-22.04-arm
+            musl: true
+          - target: x86_64-apple-darwin
+            os: macos-latest
           - target: aarch64-apple-darwin
             os: macos-latest
     steps:
@@ -31,26 +60,128 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: Install musl tools
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
+        if: matrix.musl
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          # cc-rs looks for <arch>-linux-musl-gcc; musl-tools ships musl-gcc
+          echo "CC_$(echo '${{ matrix.target }}' | tr '-' '_')=musl-gcc" >> "$GITHUB_ENV"
       - name: Build
-        run: cargo build --release --target ${{ matrix.target }} --bins
-      - name: Package binaries
+        run: cargo build --locked --release --target ${{ matrix.target }} --bin simllm --bin simllm-traffic
+      - name: Smoke test
+        # x86_64 macOS is cross-compiled on an arm64 runner without Rosetta
+        if: matrix.target != 'x86_64-apple-darwin'
         shell: bash
         run: |
-          cd target/${{ matrix.target }}/release
-          tar czvf ../../../simllm-${{ github.ref_name }}-${{ matrix.target }}.tar.gz \
-            simllm simllm-traffic 2>/dev/null || \
-            tar czvf ../../../simllm-${{ github.ref_name }}-${{ matrix.target }}.tar.gz simllm
-          cd -
+          bin=target/${{ matrix.target }}/release
+          "$bin/simllm" --version
+          "$bin/simllm-traffic" --help >/dev/null
+          "$bin/simllm" serve --config examples/ci/simllm.yaml --listen 127.0.0.1:18080 --storage "$RUNNER_TEMP/simllm" &
+          pid=$!
+          for _ in $(seq 50); do curl -fs 127.0.0.1:18080/health && break; sleep 0.2; done
+          curl -fs 127.0.0.1:18080/v1/chat/completions -H 'Content-Type: application/json' \
+            -d '{"model":"fast","max_tokens":4,"messages":[{"role":"user","content":"hi"}]}'
+          kill "$pid"
+      - name: Package
+        shell: bash
+        run: |
+          name=simllm-${{ matrix.target }}
+          mkdir "$name"
+          cp target/${{ matrix.target }}/release/simllm target/${{ matrix.target }}/release/simllm-traffic \
+            LICENSE README.md "$name/"
+          mkdir "$name/examples"
+          cp examples/ci/simllm.yaml "$name/examples/simllm.ci.yaml"
+          cp examples/demo/simllm.yaml "$name/examples/simllm.demo.yaml"
+          tar czf "$name.tar.gz" "$name"
+          if command -v sha256sum >/dev/null; then sha256sum "$name.tar.gz"; else shasum -a 256 "$name.tar.gz"; fi > "$name.tar.gz.sha256"
+          cat "$name.tar.gz.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: simllm-${{ matrix.target }}
-          path: simllm-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
+          path: |
+            simllm-${{ matrix.target }}.tar.gz
+            simllm-${{ matrix.target }}.tar.gz.sha256
+
+  install-script:
+    name: install.sh
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: shellcheck
+        run: shellcheck install.sh
+      - uses: actions/download-artifact@v7
+        with:
+          name: simllm-x86_64-unknown-linux-musl
+          path: local-release
+      - name: Install from the freshly built archive
+        run: |
+          SIMLLM_DOWNLOAD_BASE="file://$PWD/local-release" INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/simllm" --version
+          "$RUNNER_TEMP/bin/simllm-traffic" --help >/dev/null
+
+  image:
+    name: Container image
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: simllm-*-unknown-linux-musl
+          path: artifacts
+      - name: Stage binaries per arch
+        run: |
+          for pair in amd64:x86_64 arm64:aarch64; do
+            arch=${pair%%:*}; triple=${pair#*:}-unknown-linux-musl
+            mkdir -p "dist/$arch"
+            tar xzf "artifacts/simllm-$triple/simllm-$triple.tar.gz" -C "dist/$arch" --strip-components=1 \
+              "simllm-$triple/simllm" "simllm-$triple/simllm-traffic"
+          done
+          ls -l dist/*
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/goodput-dev/simllm
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ env.PUBLISH }}
+            type=ref,event=pr
+            type=sha,enable=${{ env.PUBLISH != 'true' }}
+      - name: Build (and push on a tag)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.release
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUBLISH == 'true' }}
+          load: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: Smoke test the amd64 image
+        run: |
+          docker buildx build --platform linux/amd64 -f docker/Dockerfile.release -t simllm-smoke --load .
+          docker run -d --name simllm-smoke -p 18080:8080 -e SIMLLM_CONFIG=/etc/simllm/ci.yaml simllm-smoke
+          for _ in $(seq 50); do curl -fs 127.0.0.1:18080/health && break; sleep 0.2; done
+          curl -fs 127.0.0.1:18080/v1/models
+          docker rm -f simllm-smoke
 
   release:
     name: Create signed, attested release
-    needs: build
+    needs: [build, install-script, image]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -64,8 +195,9 @@ jobs:
       - name: Collect + checksum
         shell: bash
         run: |
-          cd artifacts && find . -name "*.tar.gz" -exec mv {} . \;
+          cd artifacts && find . -mindepth 2 -type f -exec mv {} . \;
           sha256sum *.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt
+          cp ../install.sh .
 
       # --- Supply-chain provenance (docs/PROVENANCE.md) ---
       - name: Generate CycloneDX SBOM
@@ -93,13 +225,42 @@ jobs:
         with:
           files: |
             artifacts/*.tar.gz
+            artifacts/*.sha256
             artifacts/SHA256SUMS.txt
+            artifacts/install.sh
             artifacts/*.cdx.json
             artifacts/*.sig
             artifacts/*.pem
           generate_release_notes: true
           body: |
+            ### Install
+
+            ```sh
+            curl -fsSL https://raw.githubusercontent.com/goodput-dev/simllm/main/install.sh | sh
+            ```
+
+            Or `brew install goodput-dev/tap/simllm`, or `docker run -p 8080:8080 ghcr.io/goodput-dev/simllm:${{ github.ref_name }}`
+            (image tags drop the leading `v`). Docs: https://simllm.goodput.dev/docs/
+
             ### Supply-chain provenance
-            Every artifact is cosign-signed (keyless, recorded in Rekor), ships a
+            Every archive is cosign-signed (keyless, recorded in Rekor), ships a
             CycloneDX SBOM, and carries a SLSA build-provenance attestation. See
             [docs/PROVENANCE.md](https://github.com/goodput-dev/simllm/blob/main/docs/PROVENANCE.md).
+
+  crates-io:
+    name: crates.io
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Dry run
+        run: cargo publish --workspace --locked --dry-run
+      - name: Publish
+        if: env.PUBLISH == 'true' && env.CARGO_REGISTRY_TOKEN != ''
+        run: cargo publish --workspace --locked
+      - name: Skipped (no CARGO_REGISTRY_TOKEN)
+        if: env.PUBLISH == 'true' && env.CARGO_REGISTRY_TOKEN == ''
+        run: echo "::notice::CARGO_REGISTRY_TOKEN is not set; skipping crates.io publish."

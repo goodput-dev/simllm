@@ -3,12 +3,12 @@
 SimLLM is configured almost entirely through its [YAML config](config-schema.md) and
 [CLI flags](cli.md). Only a small number of environment variables are honored.
 
-!!! warning "No `SIMLLM_*` environment variables"
-    SimLLM does **not** read `SIMLLM_CONFIG`, `SIMLLM_LISTEN`, `SIMLLM_SEED`,
-    `SIMLLM_STORAGE`, or any other `SIMLLM_*` variable. Use CLI flags (`--config`,
-    `--listen`, `--storage`) and the config file instead. Likewise, the OpenTelemetry
-    endpoint and service name come from the config file and a fixed service name —
-    `OTEL_*` environment variables are not consulted.
+!!! note "Only three `SIMLLM_*` variables"
+    `simllm serve` reads `SIMLLM_CONFIG`, `SIMLLM_LISTEN` and `SIMLLM_STORAGE` as
+    fallbacks for `--config`, `--listen` and `--storage` (a flag wins over the
+    variable). There is no `SIMLLM_SEED`: the seed lives in the config file. The
+    OpenTelemetry endpoint and service name come from the config file and a fixed
+    service name; `OTEL_*` environment variables are not consulted.
 
 ## Honored Variables
 
@@ -17,6 +17,10 @@ SimLLM is configured almost entirely through its [YAML config](config-schema.md)
 | `RUST_LOG` | all subcommands | Tracing filter (level + per-module directives) |
 | `RUST_BACKTRACE` | all subcommands | Backtrace verbosity on panic/error |
 | `TOKIO_WORKER_THREADS` | all subcommands | Tokio runtime worker-thread count |
+| `SIMLLM_CONFIG` | `simllm serve` | Config file path (`--config` fallback; default `simllm.yaml`) |
+| `SIMLLM_LISTEN` | `simllm serve` | Listen address (`--listen` fallback; overrides `server.listen`) |
+| `SIMLLM_STORAGE` | `simllm serve` | Storage path (`--storage` fallback; overrides `storage.path`) |
+| `SIMLLM_IMAGE` | `simllm bench` | Container image for the simllm service (default `ghcr.io/goodput-dev/simllm:latest`) |
 | `LLM_API_KEY` | `simllm proxy` | Upstream API key (clap `--api-key` fallback) |
 
 ## RUST_LOG
@@ -90,7 +94,7 @@ config file for everything else:
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     command: ["serve", "--config", "/config/simllm.yaml"]
     ports:
       - "8080:8080"

@@ -69,13 +69,13 @@ arc-swap = "1.7"
 mimalloc = "0.1"
 
 # Internal crates
-simllm-core = { path = "crates/simllm-core" }
-simllm-store = { path = "crates/simllm-store" }
-simllm-ipc = { path = "crates/simllm-ipc" }
-simllm-generator = { path = "crates/simllm-generator" }
-simllm-server = { path = "crates/simllm-server" }
-simllm-telemetry = { path = "crates/simllm-telemetry" }
-simllm-bench = { path = "crates/simllm-bench" }
-simllm-traffic = { path = "crates/simllm-traffic" }
-simllm-fitter = { path = "crates/simllm-fitter" }
-simllm-proxy = { path = "crates/simllm-proxy" }
+simllm-core = { path = "crates/simllm-core", version = "0.1.0" }
+simllm-store = { path = "crates/simllm-store", version = "0.1.0" }
+simllm-ipc = { path = "crates/simllm-ipc", version = "0.1.0" }
+simllm-generator = { path = "crates/simllm-generator", version = "0.1.0" }
+simllm-server = { path = "crates/simllm-server", version = "0.1.0" }
+simllm-telemetry = { path = "crates/simllm-telemetry", version = "0.1.0" }
+simllm-bench = { path = "crates/simllm-bench", version = "0.1.0" }
+simllm-traffic = { path = "crates/simllm-traffic", version = "0.1.0" }
+simllm-fitter = { path = "crates/simllm-fitter", version = "0.1.0" }
+simllm-proxy = { path = "crates/simllm-proxy", version = "0.1.0" }

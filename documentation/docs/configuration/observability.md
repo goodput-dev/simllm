@@ -157,7 +157,7 @@ variables:
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     command: ["serve", "--config", "/config/simllm.yaml"]
     ports:
       - "8080:8080"   # API + /metrics

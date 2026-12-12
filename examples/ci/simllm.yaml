@@ -1,0 +1,112 @@
+# simllm config for tests and CI: fast, seeded, with one profile per failure mode.
+# The request's `model` picks the profile; an unknown model falls back to the first one.
+#
+#   ./simllm serve --config examples/ci/simllm.yaml --listen 127.0.0.1:8080
+
+server:
+  listen: 0.0.0.0:8080
+  seed: 42
+
+profiles:
+  # Healthy and fast: use it for the happy path.
+  - name: fast
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
+    pricing: { input_per_1k: 0.001, output_per_1k: 0.002 }
+
+  # Every request is rejected with 429 (OpenAI rate_limit_error / Anthropic rate_limit_error).
+  - name: always-429
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
+    errors:
+      http:
+        429: { base_prob: 1.0 }
+
+  # Every request fails with 500 (server_error / api_error).
+  - name: always-500
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
+    errors:
+      http:
+        500: { base_prob: 1.0 }
+
+  # Half the requests fail with 429: exercises retry and fallback logic.
+  - name: flaky
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
+    errors:
+      http:
+        429: { base_prob: 0.5 }
+
+  # Every request times out: 504 on /v1/chat/completions, 529 overloaded on /v1/messages.
+  - name: timeout
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
+    errors:
+      timeout: { base_prob: 1.0 }
+
+  # Every stream stops part-way: no finish_reason chunk before [DONE].
+  - name: aborts
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: normal_pos, mean: 40, jitter_pct: 0 }
+    streaming:
+      abort_midstream:
+        probability: 1.0
+        cutoff_dist: { dist: beta, alpha: 2, beta: 5 }
+
+  # Every request is refused with a 200 and a canned refusal.
+  - name: refuses
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
+    quality:
+      refusal: { base_prob: 1.0 }
+
+  # Slow first token (about 1.5 s): exercises client and gateway timeouts.
+  - name: slow
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 1500, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 20, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
+
+bots:
+  - name: test
+    weight: 1.0
+    prompt_set: general
+
+observability:
+  prometheus:
+    enabled: true
+    listen: 0.0.0.0:9090   # unused: /metrics is served on the main listener
+
+storage:
+  path: ./simllm_data

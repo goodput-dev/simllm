@@ -112,7 +112,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       simllm:
-        image: simllm:latest
+        image: ghcr.io/goodput-dev/simllm:latest
         ports:
           - 8080:8080
     steps:
@@ -166,7 +166,7 @@ jobs:
   test:
     docker:
       - image: python:3.11
-      - image: simllm:latest
+      - image: ghcr.io/goodput-dev/simllm:latest
         name: simllm
 
     steps:

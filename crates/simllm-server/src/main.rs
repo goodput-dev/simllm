@@ -40,15 +40,15 @@ enum Commands {
 #[derive(Parser, Debug)]
 struct ServeArgs {
     /// Path to configuration file
-    #[arg(short, long, default_value = "simllm.yaml")]
+    #[arg(short, long, env = "SIMLLM_CONFIG", default_value = "simllm.yaml")]
     config: PathBuf,
 
     /// Override listen address
-    #[arg(short, long)]
+    #[arg(short, long, env = "SIMLLM_LISTEN")]
     listen: Option<String>,
 
     /// Override storage path
-    #[arg(long)]
+    #[arg(long, env = "SIMLLM_STORAGE")]
     storage: Option<String>,
 }
 
@@ -103,15 +103,8 @@ async fn main() -> anyhow::Result<()> {
         Some(Commands::Bench(args)) => run_bench(args).await,
         Some(Commands::Fit(args)) => run_fit(args).await,
         Some(Commands::Proxy(args)) => run_proxy(args).await,
-        // Default to serve with default args for backwards compatibility
-        None => {
-            run_serve(ServeArgs {
-                config: PathBuf::from("simllm.yaml"),
-                listen: None,
-                storage: None,
-            })
-            .await
-        }
+        // No subcommand: serve, reading the same flags' environment variables
+        None => run_serve(ServeArgs::parse_from(["simllm"])).await,
     }
 }
 

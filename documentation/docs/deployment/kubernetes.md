@@ -34,7 +34,7 @@ spec:
     spec:
       containers:
       - name: simllm
-        image: simllm:latest
+        image: ghcr.io/goodput-dev/simllm:latest
         args: ["serve", "--config", "/config/config.yaml"]
         ports:
         - containerPort: 8080
@@ -207,7 +207,7 @@ spec:
     spec:
       containers:
       - name: simllm
-        image: simllm:latest
+        image: ghcr.io/goodput-dev/simllm:latest
         args: ["serve", "--config", "/config/config.yaml"]  # config sets server.seed: 42
         volumeMounts:
         - name: config
@@ -225,7 +225,7 @@ spec:
 ```yaml
 containers:
 - name: simllm
-  image: simllm:latest
+  image: ghcr.io/goodput-dev/simllm:latest
   livenessProbe:
     httpGet:
       path: /health
@@ -258,7 +258,7 @@ containers:
 ```yaml
 containers:
 - name: simllm
-  image: simllm:latest
+  image: ghcr.io/goodput-dev/simllm:latest
   resources:
     requests:
       cpu: "100m"
@@ -333,7 +333,7 @@ collector running alongside the pod:
 #       endpoint: http://localhost:4318
 containers:
 - name: simllm
-  image: simllm:latest
+  image: ghcr.io/goodput-dev/simllm:latest
   args: ["serve", "--config", "/config/config.yaml"]
 
 - name: otel-collector

@@ -3,6 +3,10 @@ name = "simllm-ipc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Worker pool messaging for simllm"
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
 
 [dependencies]
 simllm-core = { workspace = true }

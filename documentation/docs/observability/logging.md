@@ -147,7 +147,7 @@ docker logs --since 2024-01-15T10:00:00 simllm
 # docker-compose.yaml
 services:
   simllm:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     environment:
       - RUST_LOG=info
     logging:
@@ -217,7 +217,7 @@ spec:
 ```yaml
 containers:
 - name: simllm
-  image: simllm:latest
+  image: ghcr.io/goodput-dev/simllm:latest
 
 - name: fluentbit
   image: fluent/fluent-bit:latest
@@ -234,7 +234,7 @@ containers:
 # docker-compose.yaml
 services:
   simllm:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     logging:
       driver: loki
       options:
@@ -272,7 +272,7 @@ services:
 ```yaml
 services:
   simllm:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     logging:
       driver: gelf
       options:

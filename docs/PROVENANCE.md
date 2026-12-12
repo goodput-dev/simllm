@@ -6,7 +6,7 @@ Every SimLLM release is signed, recorded in a public transparency log, shipped w
 
 | Artifact | Purpose |
 |---|---|
-| `simllm-<tag>-<target>.tar.gz` | the binaries (`simllm`, `simllm-proxy`, `simllm-traffic`) |
+| `simllm-<target>.tar.gz` | the binaries (`simllm`, `simllm-traffic`), with a `.sha256` per archive |
 | `SHA256SUMS.txt` | checksums |
 | `*.sig` + `*.pem` | cosign keyless signature + certificate |
 | `*.cdx.json` | CycloneDX SBOM |
@@ -18,13 +18,13 @@ Every SimLLM release is signed, recorded in a public transparency log, shipped w
 sha256sum --check SHA256SUMS.txt
 
 cosign verify-blob \
-  --certificate simllm-<tag>-<target>.tar.gz.pem \
-  --signature   simllm-<tag>-<target>.tar.gz.sig \
+  --certificate simllm-<target>.tar.gz.pem \
+  --signature   simllm-<target>.tar.gz.sig \
   --certificate-identity-regexp 'https://github.com/.*/.github/workflows/release.yml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  simllm-<tag>-<target>.tar.gz
+  simllm-<target>.tar.gz
 
-gh attestation verify simllm-<tag>-<target>.tar.gz --owner goodput-dev
+gh attestation verify simllm-<target>.tar.gz --owner goodput-dev
 ```
 
 ## SLSA level

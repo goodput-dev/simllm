@@ -3,11 +3,14 @@ name = "simllm-proxy"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
 description = "Capture proxy for learning profiles from production LLM traffic"
 
 [dependencies]
-simllm-core = { path = "../simllm-core" }
-simllm-fitter = { path = "../simllm-fitter" }
+simllm-core = { workspace = true }
+simllm-fitter = { workspace = true }
 
 # Async runtime
 tokio = { workspace = true }
