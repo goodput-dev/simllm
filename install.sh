@@ -70,7 +70,9 @@ elif command -v shasum >/dev/null 2>&1; then
 else
   die "needs sha256sum or shasum to verify the download"
 fi
-[ -n "$expected" ] && [ "$expected" = "$actual" ] || die "checksum mismatch for $asset (expected $expected, got $actual)"
+if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+  die "checksum mismatch for $asset (expected $expected, got $actual)"
+fi
 say "sha256 verified: $actual"
 
 tar xzf "$tmp/$asset" -C "$tmp"
