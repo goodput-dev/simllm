@@ -55,7 +55,9 @@ simllm-traffic --config traffic.yaml --seed 42 --export-json results.json
 | `--setup` | Set up the Python venv and install LiteLLM | off |
 | `--export-json` | Export results to a JSON file | — |
 | `--seed` | Random seed for reproducibility | from config |
-| `--prometheus-port` | Metrics port | `9091` |
+| `--prometheus-port` | Port for the generator's Prometheus metrics (`0` = any free port) | config, else `9091` |
+| `--prometheus-host` | Address the metrics listener binds to | `127.0.0.1` |
+| `--no-prometheus` | Don't start the metrics listener | off |
 | `--gateway-pid` | PID of an external gateway to monitor | — |
 
 ### Traffic Config
@@ -103,16 +105,25 @@ monitoring:
 
 | Scenario | Description |
 |----------|-------------|
-| `steady-state` | Constant load for baseline measurement |
-| `ramp-up` | Gradual increase from low to full load |
-| `load-spike` | Normal → spike → recovery |
-| `fallback-test` | Inject model failures to exercise gateway fallbacks |
-| `routing-stress` | High concurrency to stress gateway routing |
+| `steady-state` | The configured users for the whole run |
+| `ramp-up` | 10% of the configured users, linear ramp to 100%, then sustained |
+| `load-spike` | Warmup, baseline, 3x the users, recovery |
+| `fallback-test` | Steady load; its `model_failure` events are logged, not applied (configure failures in simllm) |
+| `routing-stress` | 15 RPS paced arrivals, ramped in and down to 5 RPS at the end |
 
-The generator also exposes its own metrics (port 9091) — `simllm_traffic_*`,
-plus gateway resource gauges such as `simllm_gateway_memory_bytes` and
-`simllm_gateway_cpu_percent` — for correlating client-side load with gateway
-health.
+Phases set `target_rps` (paced arrivals; users are added when all are busy, up to
+`max_users`), `target_concurrency` or `load_factor` (active users), and `ramp`
+(`linear`, `exponential`, `step_function`). The timeline (`warmup`, phases,
+`cooldown`) is scaled to `--duration`. Personas' `behavior.retry` and
+`behavior.abandon_rate` are applied. See
+[`docs/traffic-and-demo.md`](https://github.com/goodput-dev/simllm/blob/main/docs/traffic-and-demo.md)
+for the full semantics.
+
+The generator also serves its own metrics at `http://127.0.0.1:9091/metrics`
+(`simllm_traffic_*`, plus `simllm_gateway_memory_bytes`,
+`simllm_gateway_cpu_percent`, `simllm_gateway_threads` and
+`simllm_gateway_open_fds` for the process given with `--gateway-pid`) for
+correlating client-side load with gateway health.
 
 ### Full Demo Stack
 

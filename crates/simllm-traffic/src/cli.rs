@@ -1,5 +1,6 @@
 //! CLI entry point.
 
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,9 +10,10 @@ use tokio::sync::watch;
 
 use crate::config::TrafficConfig;
 use crate::engine::TrafficCoordinator;
-use crate::monitor::{run_collection_loop, MetricsCollector};
+use crate::gateway::target_label;
+use crate::monitor::{prometheus, run_collection_loop, MetricsCollector};
 use crate::orchestrator::{LocalOrchestrator, VenvManager};
-use crate::scenario::get_builtin_scenario;
+use crate::scenario::{get_builtin_scenario, ScenarioConfig, BUILTIN_SCENARIOS};
 use crate::tui::TuiApp;
 
 /// SimLLM Traffic Generator
@@ -55,9 +57,19 @@ pub struct Cli {
     #[arg(long)]
     seed: Option<u64>,
 
-    /// Prometheus metrics port
-    #[arg(long, default_value = "9091")]
-    prometheus_port: u16,
+    /// Port for the generator's Prometheus metrics (GET /metrics); turns the
+    /// listener on [default: monitoring.prometheus.port, else 9091; 0 picks a
+    /// free port]
+    #[arg(long)]
+    prometheus_port: Option<u16>,
+
+    /// Address the metrics listener binds to
+    #[arg(long, default_value = "127.0.0.1")]
+    prometheus_host: IpAddr,
+
+    /// Don't start the metrics listener
+    #[arg(long)]
+    no_prometheus: bool,
 
     /// Gateway process PID (for monitoring external gateway)
     #[arg(long)]
@@ -81,6 +93,57 @@ pub fn run() -> anyhow::Result<()> {
         .enable_all()
         .build()?
         .block_on(async_main(cli))
+}
+
+/// Pick the scenario: `--scenario` (a built-in, or the config's scenario if
+/// the name matches), else the config's scenario, else `steady-state`.
+pub(crate) fn resolve_scenario(
+    requested: Option<&str>,
+    from_config: Option<&ScenarioConfig>,
+) -> anyhow::Result<ScenarioConfig> {
+    match requested {
+        Some(name) => {
+            if let Some(s) = from_config.filter(|s| s.name == name && !s.phases.is_empty()) {
+                return Ok(s.clone());
+            }
+            if let Some(s) = get_builtin_scenario(name) {
+                return Ok(s);
+            }
+            if let Some(s) = from_config.filter(|s| s.name == name) {
+                return Ok(s.clone());
+            }
+            anyhow::bail!(
+                "Unknown scenario '{name}': not a built-in ({}) and not the config's scenario",
+                BUILTIN_SCENARIOS.join(", ")
+            )
+        }
+        None => Ok(from_config
+            .cloned()
+            .unwrap_or_else(|| get_builtin_scenario("steady-state").expect("built-in"))),
+    }
+}
+
+/// Results as written by `--export-json` and the TUI's `e` key.
+pub(crate) fn results_json(collector: &MetricsCollector) -> serde_json::Value {
+    let metrics = collector.get_response_metrics();
+    let num = |v: f64| if v.is_nan() { None } else { Some(v) };
+    serde_json::json!({
+        "request_count": metrics.request_count,
+        "success_count": metrics.success_count,
+        "error_count": metrics.error_count,
+        "retry_count": collector.retries(),
+        "abandoned_count": collector.abandoned(),
+        "dropped_arrivals": collector.dropped_arrivals(),
+        "rps": metrics.rps,
+        "latency_p50_ms": num(metrics.latency_p50_ms),
+        "latency_p95_ms": num(metrics.latency_p95_ms),
+        "latency_p99_ms": num(metrics.latency_p99_ms),
+        "ttft_p50_ms": num(metrics.ttft_p50_ms),
+        "ttft_p95_ms": num(metrics.ttft_p95_ms),
+        "tokens_per_second": metrics.tokens_per_second,
+        "errors_by_code": collector.get_errors_by_code(),
+        "requests_by_model": collector.get_requests_by_model(),
+    })
 }
 
 async fn async_main(cli: Cli) -> anyhow::Result<()> {
@@ -112,24 +175,24 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         config.gateway.auto_start = None;
     }
 
-    // Get scenario
-    let mut scenario = if let Some(ref name) = cli.scenario {
-        get_builtin_scenario(name).or_else(|| config.scenario.clone())
-    } else {
-        config.scenario.clone()
-    };
-
-    let scenario = scenario.get_or_insert_with(|| get_builtin_scenario("steady-state").unwrap());
+    let mut scenario = resolve_scenario(cli.scenario.as_deref(), config.scenario.as_ref())?;
 
     // Override duration if provided via CLI
     if let Some(ref duration_str) = cli.duration {
         scenario.duration = crate::config::DurationSpec::String(duration_str.clone());
     }
-
-    // Update prometheus port from CLI
-    config.monitoring.prometheus.port = cli.prometheus_port;
-
+    scenario.validate()?;
     let total_duration = scenario.duration.to_duration()?;
+
+    if let Some(port) = cli.prometheus_port {
+        // An explicit port turns the listener on even if the config has
+        // `monitoring.prometheus.enabled: false`.
+        config.monitoring.prometheus.port = port;
+        config.monitoring.prometheus.enabled = true;
+    }
+    if cli.no_prometheus {
+        config.monitoring.prometheus.enabled = false;
+    }
 
     // Setup orchestrator if auto-start
     let mut orchestrator = if !cli.no_autostart {
@@ -159,13 +222,36 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
 
     // Set gateway PID for monitoring
     if let Some(pid) = cli.gateway_pid {
-        // PID provided via CLI
         collector.set_gateway_pid(pid);
         tracing::info!(pid = pid, "Monitoring external gateway process");
     } else if let Some(ref orch) = orchestrator {
-        // PID from orchestrator
         if let Some(pid) = orch.gateway_pid() {
             collector.set_gateway_pid(pid);
+        }
+    }
+
+    // Create shutdown channel
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+
+    // Prometheus listener for the generator's own metrics
+    if config.monitoring.prometheus.enabled {
+        let addr = SocketAddr::new(cli.prometheus_host, config.monitoring.prometheus.port);
+        match prometheus::bind(addr).await {
+            Ok(listener) => {
+                let bound = listener.local_addr().unwrap_or(addr);
+                tracing::info!("Prometheus metrics on http://{bound}/metrics");
+                tokio::spawn(prometheus::serve(
+                    listener,
+                    collector.clone(),
+                    shutdown_rx.clone(),
+                ));
+            }
+            Err(e) => tracing::warn!(
+                %addr,
+                error = %e,
+                "Could not start the Prometheus listener; continuing without it \
+                 (use --prometheus-port to pick another port, or --no-prometheus)"
+            ),
         }
     }
 
@@ -173,15 +259,11 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     let result_rx = coordinator.take_result_rx();
 
     // Spawn collection loop
-    let collector_clone = collector.clone();
     let collection_handle = tokio::spawn(run_collection_loop(
-        collector_clone,
+        collector.clone(),
         result_rx,
         Duration::from_secs(1),
     ));
-
-    // Create shutdown channel
-    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
 
     // Handle Ctrl+C
     let shutdown_tx_clone = shutdown_tx.clone();
@@ -191,28 +273,34 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         let _ = shutdown_tx_clone.send(true);
     });
 
-    // Start traffic
-    coordinator.start().await?;
+    // Start traffic, shaped by the scenario
+    coordinator
+        .start_scenario(&scenario, total_duration)
+        .await?;
 
     // Run TUI or wait
     if cli.tui || config.monitoring.tui.enabled {
-        let total_users = config.total_concurrent_users();
         let mut app = TuiApp::new(
             collector.clone(),
+            coordinator.control().clone(),
             scenario.name.clone(),
             total_duration,
-            total_users,
+            target_label(&config.gateway),
+            cli.export_json.clone(),
+            shutdown_rx.clone(),
         );
 
-        // Run TUI in blocking thread
+        // Run TUI in blocking thread; it ends on `q`, Ctrl+C, shutdown or
+        // when the run is over.
         let tui_result = tokio::task::spawn_blocking(move || app.run()).await?;
-
         if let Err(e) = tui_result {
             tracing::error!("TUI error: {}", e);
         }
     } else {
         // Wait for scenario duration or shutdown
         let end_time = tokio::time::Instant::now() + total_duration;
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.tick().await;
 
         loop {
             tokio::select! {
@@ -225,11 +313,16 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
                         break;
                     }
                 }
+                _ = tick.tick() => {}
             }
 
             // Print periodic stats
             let metrics = collector.get_response_metrics();
+            let load = collector.load_status();
             tracing::info!(
+                phase = %load.phase,
+                users = load.active_users,
+                target_rps = load.target_rps.map(|r| (r * 10.0).round() / 10.0),
                 rps = metrics.rps,
                 success_rate =
                     (metrics.success_count as f64 / metrics.request_count.max(1) as f64) * 100.0,
@@ -242,28 +335,14 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
 
     // Stop traffic
     coordinator.stop().await;
+    let _ = shutdown_tx.send(true);
 
     // Stop collection
     collection_handle.abort();
 
     // Export results if requested
     if let Some(export_path) = cli.export_json {
-        let metrics = collector.get_response_metrics();
-        let json = serde_json::to_string_pretty(&serde_json::json!({
-            "request_count": metrics.request_count,
-            "success_count": metrics.success_count,
-            "error_count": metrics.error_count,
-            "rps": metrics.rps,
-            "latency_p50_ms": metrics.latency_p50_ms,
-            "latency_p95_ms": metrics.latency_p95_ms,
-            "latency_p99_ms": metrics.latency_p99_ms,
-            "ttft_p50_ms": metrics.ttft_p50_ms,
-            "ttft_p95_ms": metrics.ttft_p95_ms,
-            "tokens_per_second": metrics.tokens_per_second,
-            "errors_by_code": collector.get_errors_by_code(),
-            "requests_by_model": collector.get_requests_by_model(),
-        }))?;
-
+        let json = serde_json::to_string_pretty(&results_json(&collector))?;
         std::fs::write(&export_path, json)?;
         tracing::info!("Results exported to {}", export_path.display());
     }
@@ -293,6 +372,12 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
         (metrics.success_count as f64 / metrics.request_count.max(1) as f64) * 100.0
     );
     println!("Errors: {}", metrics.error_count);
+    println!(
+        "Retries: {}  Abandoned: {}  Dropped arrivals: {}",
+        collector.retries(),
+        collector.abandoned(),
+        collector.dropped_arrivals()
+    );
     println!("Average RPS: {:.1}", metrics.rps);
     println!(
         "Latency p50: {}, p95: {}, p99: {}",
@@ -307,4 +392,37 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
     );
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scenario_resolution() {
+        assert_eq!(resolve_scenario(None, None).unwrap().name, "steady-state");
+        assert_eq!(
+            resolve_scenario(Some("load-spike"), None).unwrap().name,
+            "load-spike"
+        );
+        assert!(resolve_scenario(Some("nope"), None).is_err());
+
+        let mut custom = get_builtin_scenario("steady-state").unwrap();
+        custom.name = "mine".into();
+        assert_eq!(
+            resolve_scenario(Some("mine"), Some(&custom)).unwrap().name,
+            "mine"
+        );
+        assert_eq!(resolve_scenario(None, Some(&custom)).unwrap().name, "mine");
+
+        // A config scenario named like a built-in but without phases does not
+        // hide the built-in's phases.
+        let mut named = custom.clone();
+        named.name = "load-spike".into();
+        named.phases.clear();
+        assert!(!resolve_scenario(Some("load-spike"), Some(&named))
+            .unwrap()
+            .phases
+            .is_empty());
+    }
 }

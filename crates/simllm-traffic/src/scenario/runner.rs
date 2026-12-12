@@ -1,59 +1,49 @@
-//! Scenario runner.
+//! Scenario runner: a clock over a [`LoadPlan`].
 
 use std::time::{Duration, Instant};
-use tokio::sync::watch;
 
-use super::ScenarioConfig;
+use super::{LoadPlan, LoadTarget, ScenarioConfig};
+use crate::config::ConfigError;
 
-/// Scenario runner
+/// Tracks a running scenario: elapsed time, current phase and load target.
 pub struct ScenarioRunner {
     config: ScenarioConfig,
+    plan: LoadPlan,
     started_at: Option<Instant>,
-    current_phase_idx: usize,
-    /// Kept alongside the coordinator's shutdown channel for API symmetry;
-    /// shutdown is currently observed by the coordinator loop directly
-    /// (see TrafficCoordinator::run_scenario).
-    _shutdown_rx: watch::Receiver<bool>,
 }
 
 impl ScenarioRunner {
-    /// Create a new scenario runner
-    pub fn new(config: ScenarioConfig, shutdown_rx: watch::Receiver<bool>) -> Self {
-        Self {
+    /// Create a runner for `config` lasting `total`, for personas with
+    /// `base_users` users in all.
+    pub fn new(
+        config: ScenarioConfig,
+        total: Duration,
+        base_users: u32,
+    ) -> Result<Self, ConfigError> {
+        let plan = LoadPlan::new(&config, total, base_users)?;
+        Ok(Self {
             config,
+            plan,
             started_at: None,
-            current_phase_idx: 0,
-            _shutdown_rx: shutdown_rx,
-        }
+        })
+    }
+
+    /// The scenario
+    pub fn config(&self) -> &ScenarioConfig {
+        &self.config
+    }
+
+    /// The resolved load plan
+    pub fn plan(&self) -> &LoadPlan {
+        &self.plan
     }
 
     /// Get total duration
     pub fn total_duration(&self) -> Duration {
-        self.config
-            .duration
-            .to_duration()
-            .unwrap_or(Duration::from_secs(60))
+        self.plan.total()
     }
 
-    /// Get warmup duration
-    pub fn warmup_duration(&self) -> Duration {
-        self.config
-            .warmup
-            .as_ref()
-            .and_then(|d| d.to_duration().ok())
-            .unwrap_or(Duration::ZERO)
-    }
-
-    /// Get cooldown duration
-    pub fn cooldown_duration(&self) -> Duration {
-        self.config
-            .cooldown
-            .as_ref()
-            .and_then(|d| d.to_duration().ok())
-            .unwrap_or(Duration::ZERO)
-    }
-
-    /// Start the scenario
+    /// Start the scenario clock
     pub fn start(&mut self) {
         self.started_at = Some(Instant::now());
     }
@@ -67,62 +57,21 @@ impl ScenarioRunner {
 
     /// Check if scenario is complete
     pub fn is_complete(&self) -> bool {
-        let total = self.total_duration() + self.warmup_duration() + self.cooldown_duration();
-        self.elapsed() >= total
+        self.started_at.is_some() && self.elapsed() >= self.total_duration()
+    }
+
+    /// Load target now
+    pub fn current_target(&self) -> LoadTarget {
+        self.plan.at(self.elapsed())
     }
 
     /// Get current phase name
-    pub fn current_phase(&self) -> &str {
-        if self.elapsed() < self.warmup_duration() {
-            "warmup"
-        } else if self.elapsed() >= self.total_duration() + self.warmup_duration() {
-            "cooldown"
-        } else {
-            self.config
-                .phases
-                .get(self.current_phase_idx)
-                .map(|p| p.name.as_str())
-                .unwrap_or("unknown")
-        }
+    pub fn current_phase(&self) -> String {
+        self.current_target().phase
     }
 
-    /// Get target RPS for current phase
+    /// Get target RPS for the current phase (`None` = closed-loop users)
     pub fn current_target_rps(&self) -> Option<f64> {
-        if self.elapsed() < self.warmup_duration() {
-            // Ramp up during warmup
-            let progress = self.elapsed().as_secs_f64() / self.warmup_duration().as_secs_f64();
-            let base_rps = self
-                .config
-                .phases
-                .first()
-                .and_then(|p| p.target_rps)
-                .unwrap_or(10.0);
-            Some(base_rps * progress)
-        } else {
-            self.config
-                .phases
-                .get(self.current_phase_idx)
-                .and_then(|p| p.target_rps)
-        }
-    }
-
-    /// Update phase based on elapsed time
-    pub fn update(&mut self) {
-        let elapsed = self.elapsed();
-        let warmup = self.warmup_duration();
-
-        if elapsed < warmup {
-            return;
-        }
-
-        let mut phase_time = warmup;
-        for (idx, phase) in self.config.phases.iter().enumerate() {
-            let phase_duration = phase.duration.to_duration().unwrap_or(Duration::ZERO);
-            if elapsed < phase_time + phase_duration {
-                self.current_phase_idx = idx;
-                return;
-            }
-            phase_time += phase_duration;
-        }
+        self.current_target().target_rps
     }
 }

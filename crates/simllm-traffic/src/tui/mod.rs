@@ -1,11 +1,12 @@
 //! Terminal UI dashboard.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEventKind},
+    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -18,34 +19,69 @@ use ratatui::{
     Frame, Terminal,
 };
 
+use tokio::sync::watch;
+
+use crate::engine::LoadControl;
 use crate::monitor::{GatewayResponseMetrics, MetricsCollector, ProcessMetrics};
+
+/// Where the `e` key writes results when `--export-json` is not set.
+pub const DEFAULT_EXPORT_PATH: &str = "simllm-traffic-results.json";
 
 /// TUI application state
 pub struct TuiApp {
     collector: Arc<MetricsCollector>,
+    control: Arc<LoadControl>,
     scenario_name: String,
     total_duration: Duration,
-    total_users: u32,
+    target: String,
+    export_path: PathBuf,
+    shutdown: watch::Receiver<bool>,
     should_quit: bool,
     rps_history: Vec<u64>,
+    message: Option<String>,
 }
 
 impl TuiApp {
-    /// Create a new TUI app
+    /// Create a new TUI app. `target` names what the generator talks to (see
+    /// [`crate::gateway::target_label`]); it titles the process panel.
     pub fn new(
         collector: Arc<MetricsCollector>,
+        control: Arc<LoadControl>,
         scenario_name: String,
         total_duration: Duration,
-        total_users: u32,
+        target: String,
+        export_path: Option<PathBuf>,
+        shutdown: watch::Receiver<bool>,
     ) -> Self {
         Self {
             collector,
+            control,
             scenario_name,
             total_duration,
-            total_users,
+            target,
+            export_path: export_path.unwrap_or_else(|| PathBuf::from(DEFAULT_EXPORT_PATH)),
+            shutdown,
             should_quit: false,
             rps_history: vec![0; 60],
+            message: None,
         }
+    }
+
+    /// Title of the process panel.
+    pub fn process_panel_title(&self) -> String {
+        format!("Process: {}", self.target)
+    }
+
+    fn export(&mut self) {
+        let json = crate::cli::results_json(&self.collector);
+        let msg = match serde_json::to_string_pretty(&json)
+            .map_err(io::Error::other)
+            .and_then(|s| std::fs::write(&self.export_path, s))
+        {
+            Ok(()) => format!("Exported to {}", self.export_path.display()),
+            Err(e) => format!("Export failed: {e}"),
+        };
+        self.message = Some(msg);
     }
 
     /// Run the TUI
@@ -75,6 +111,15 @@ impl TuiApp {
                             KeyCode::Char('q') | KeyCode::Esc => {
                                 self.should_quit = true;
                             }
+                            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                                self.should_quit = true;
+                            }
+                            KeyCode::Char('p') => {
+                                let paused = self.control.toggle_manual_pause();
+                                self.message =
+                                    Some(if paused { "Paused" } else { "Resumed" }.to_string());
+                            }
+                            KeyCode::Char('e') => self.export(),
                             _ => {}
                         }
                     }
@@ -84,6 +129,10 @@ impl TuiApp {
             if last_tick.elapsed() >= tick_rate {
                 self.on_tick();
                 last_tick = std::time::Instant::now();
+            }
+
+            if *self.shutdown.borrow() || self.collector.elapsed() >= self.total_duration {
+                self.should_quit = true;
             }
 
             if self.should_quit {
@@ -242,10 +291,22 @@ impl TuiApp {
             )
         };
 
+        let load = self.collector.load_status();
+        let target = match load.target_rps {
+            Some(r) => format!("target {r:.1} RPS"),
+            None => "closed loop".to_string(),
+        };
+        let phase = if load.paused {
+            format!("Phase: {} (paused)", load.phase)
+        } else {
+            format!("Phase: {}  {}", load.phase, target)
+        };
+
         let text = vec![
+            Line::from(phase),
             Line::from(format!(
                 "RPS: {:.1}  Users: {}",
-                metrics.rps, self.total_users
+                metrics.rps, load.active_users
             )),
             Line::from(format!(
                 "In-flight: {}  Success: {:.1}%",
@@ -256,6 +317,12 @@ impl TuiApp {
             Line::from(ttft_line),
             Line::from(latency_line),
             Line::from(format!("Tokens/s: {:.0}", metrics.tokens_per_second)),
+            Line::from(format!(
+                "Retries: {}  Abandoned: {}  Dropped: {}",
+                self.collector.retries(),
+                self.collector.abandoned(),
+                self.collector.dropped_arrivals()
+            )),
         ];
 
         let paragraph = Paragraph::new(text).block(
@@ -375,7 +442,7 @@ impl TuiApp {
 
         let paragraph = Paragraph::new(text).block(
             Block::default()
-                .title("Gateway (LiteLLM)")
+                .title(self.process_panel_title())
                 .borders(Borders::ALL),
         );
 
@@ -411,8 +478,12 @@ impl TuiApp {
     }
 
     fn draw_footer(&self, frame: &mut Frame, area: Rect) {
-        let footer = Paragraph::new("[q] Quit  [p] Pause  [e] Export")
-            .style(Style::default().fg(Color::DarkGray));
+        let keys = "[q] Quit  [p] Pause/resume  [e] Export";
+        let text = match &self.message {
+            Some(m) => format!("{keys}   {m}"),
+            None => keys.to_string(),
+        };
+        let footer = Paragraph::new(text).style(Style::default().fg(Color::DarkGray));
 
         frame.render_widget(footer, area);
     }
@@ -420,5 +491,28 @@ impl TuiApp {
     /// Check if should quit
     pub fn should_quit(&self) -> bool {
         self.should_quit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn process_panel_is_titled_by_target() {
+        let (_tx, rx) = watch::channel(false);
+        let app = TuiApp::new(
+            Arc::new(MetricsCollector::new()),
+            Arc::new(LoadControl::new()),
+            "steady-state".into(),
+            Duration::from_secs(60),
+            "direct @ 127.0.0.1:8080".into(),
+            None,
+            rx,
+        );
+        assert_eq!(
+            app.process_panel_title(),
+            "Process: direct @ 127.0.0.1:8080"
+        );
     }
 }

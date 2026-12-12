@@ -1,9 +1,11 @@
 //! Scenario system for traffic generation.
 
 mod builtin;
+mod plan;
 mod runner;
 
 pub use builtin::*;
+pub use plan::*;
 pub use runner::*;
 
 use serde::{Deserialize, Serialize};
@@ -34,6 +36,14 @@ pub struct ScenarioConfig {
     /// Cooldown period after main phase
     #[serde(default)]
     pub cooldown: Option<DurationSpec>,
+
+    /// Upper bound on simulated users. Phases with a `target_rps` add users
+    /// on demand (when every user is busy) up to this many; explicit
+    /// `target_concurrency` values are capped by it as well.
+    /// Default: the larger of 1000 and the largest user count the scenario
+    /// or the personas ask for.
+    #[serde(default)]
+    pub max_users: Option<u32>,
 }
 
 impl ScenarioConfig {
@@ -60,6 +70,31 @@ impl ScenarioConfig {
             cooldown.to_duration()?;
         }
 
+        for phase in &self.phases {
+            phase.validate()?;
+        }
+
+        for event in &self.events {
+            if let Some(ref d) = event.duration {
+                d.to_duration()?;
+            }
+            if let EventType::Spike { multiplier } = event.event {
+                if !(multiplier.is_finite() && multiplier >= 0.0) {
+                    return Err(ConfigError::ValidationError(format!(
+                        "Scenario '{}': spike multiplier must be >= 0",
+                        self.name
+                    )));
+                }
+            }
+        }
+
+        if self.max_users == Some(0) {
+            return Err(ConfigError::ValidationError(format!(
+                "Scenario '{}': max_users must be > 0",
+                self.name
+            )));
+        }
+
         Ok(())
     }
 }
@@ -73,17 +108,66 @@ pub struct PhaseConfig {
     /// Phase duration
     pub duration: DurationSpec,
 
-    /// Target RPS for this phase
+    /// Target RPS for this phase. When set, new conversation turns start at
+    /// this rate (open-loop pacing); when unset, load comes from the active
+    /// users and their think times.
     #[serde(default)]
     pub target_rps: Option<f64>,
 
-    /// Target concurrent users
+    /// Target concurrent users (absolute). With `target_rps` this caps how
+    /// many users may serve the rate; without it, it is the number of
+    /// active users.
     #[serde(default)]
     pub target_concurrency: Option<u32>,
 
-    /// Ramp configuration
+    /// Target users relative to the personas' total `concurrent_users`
+    /// (1.0 = as configured, 3.0 = three times as many). Same meaning as
+    /// `target_concurrency`; set at most one of the two.
+    #[serde(default)]
+    pub load_factor: Option<f64>,
+
+    /// Ramp configuration: reach this phase's targets from the previous
+    /// phase's over `ramp.duration` instead of switching at once.
     #[serde(default)]
     pub ramp: Option<RampConfig>,
+}
+
+impl PhaseConfig {
+    /// Validate the phase's targets
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if let Some(rps) = self.target_rps {
+            if !(rps.is_finite() && rps >= 0.0) {
+                return Err(ConfigError::ValidationError(format!(
+                    "Phase '{}': target_rps must be >= 0",
+                    self.name
+                )));
+            }
+        }
+        if let Some(f) = self.load_factor {
+            if !(f.is_finite() && f >= 0.0) {
+                return Err(ConfigError::ValidationError(format!(
+                    "Phase '{}': load_factor must be >= 0",
+                    self.name
+                )));
+            }
+            if self.target_concurrency.is_some() {
+                return Err(ConfigError::ValidationError(format!(
+                    "Phase '{}': set target_concurrency or load_factor, not both",
+                    self.name
+                )));
+            }
+        }
+        if let Some(ref ramp) = self.ramp {
+            ramp.duration.to_duration()?;
+            if let RampType::StepFunction { steps: 0 } = ramp.ramp_type {
+                return Err(ConfigError::ValidationError(format!(
+                    "Phase '{}': step_function ramp needs steps >= 1",
+                    self.name
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Ramp configuration
@@ -126,7 +210,9 @@ pub enum EventType {
     /// Traffic spike
     Spike { multiplier: f64 },
 
-    /// Model becomes unavailable
+    /// Model becomes unavailable. Not applied by the generator: failures
+    /// have to come from the server side (simllm fault profiles), so the
+    /// generator only logs this event when it is due.
     ModelFailure { model: String, error_rate: f64 },
 
     /// Pause traffic

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-use super::{GatewayResponseMetrics, ProcessMetrics, ProcessMonitor};
+use super::{GatewayResponseMetrics, LoadStatus, ProcessMetrics, ProcessMonitor};
 use crate::engine::RequestResult;
 
 /// Metrics collector
@@ -51,6 +51,18 @@ pub struct MetricsCollector {
     /// In-flight requests (currently being processed)
     in_flight: AtomicU64,
 
+    /// Retries sent (`behavior.retry`)
+    retries: AtomicU64,
+
+    /// Streams the user abandoned (`behavior.abandon_rate`)
+    abandoned: AtomicU64,
+
+    /// Paced arrivals no user could take (all users busy, at `max_users`)
+    dropped_arrivals: AtomicU64,
+
+    /// Current load plan status
+    load_status: RwLock<LoadStatus>,
+
     /// Start time
     start_time: Instant,
 }
@@ -75,6 +87,10 @@ impl MetricsCollector {
             process_monitor: RwLock::new(ProcessMonitor::new()),
             latest_process_metrics: RwLock::new(None),
             in_flight: AtomicU64::new(0),
+            retries: AtomicU64::new(0),
+            abandoned: AtomicU64::new(0),
+            dropped_arrivals: AtomicU64::new(0),
+            load_status: RwLock::new(LoadStatus::default()),
             start_time: Instant::now(),
         }
     }
@@ -111,9 +127,18 @@ impl MetricsCollector {
         if result.success {
             *self.success_count.write() += 1;
 
-            // Record latency
+            if result.abandoned {
+                self.abandoned.fetch_add(1, Ordering::Relaxed);
+            }
+
+            // Record latency (not for abandoned streams: they were cut short)
             let latency_us = (result.total_latency_ms * 1000.0) as u64;
-            if let Err(e) = self.latency_hist.write().record(latency_us.max(1)) {
+            let recorded = if result.abandoned {
+                Ok(())
+            } else {
+                self.latency_hist.write().record(latency_us.max(1))
+            };
+            if let Err(e) = recorded {
                 tracing::warn!(
                     error = %e,
                     latency_us,
@@ -264,6 +289,63 @@ impl MetricsCollector {
         self.errors_by_model.read().clone()
     }
 
+    /// Count a retry
+    pub fn record_retry(&self) {
+        self.retries.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Count a paced arrival that no user could take
+    pub fn record_dropped_arrival(&self) {
+        self.dropped_arrivals.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Retries sent so far
+    pub fn retries(&self) -> u64 {
+        self.retries.load(Ordering::Relaxed)
+    }
+
+    /// Abandoned streams so far
+    pub fn abandoned(&self) -> u64 {
+        self.abandoned.load(Ordering::Relaxed)
+    }
+
+    /// Dropped paced arrivals so far
+    pub fn dropped_arrivals(&self) -> u64 {
+        self.dropped_arrivals.load(Ordering::Relaxed)
+    }
+
+    /// Publish the load plan's current status
+    pub fn set_load_status(&self, status: LoadStatus) {
+        *self.load_status.write() = status;
+    }
+
+    /// Current load plan status
+    pub fn load_status(&self) -> LoadStatus {
+        self.load_status.read().clone()
+    }
+
+    /// Mean and count of the latency histogram (ms), for Prometheus summaries
+    pub fn latency_mean_count(&self) -> (f64, u64) {
+        let h = self.latency_hist.read();
+        (h.mean() / 1000.0, h.len())
+    }
+
+    /// Mean and count of the TTFT histogram (ms), for Prometheus summaries
+    pub fn ttft_mean_count(&self) -> (f64, u64) {
+        let h = self.ttft_hist.read();
+        (h.mean() / 1000.0, h.len())
+    }
+
+    /// TTFT p99 (ms), NaN without data
+    pub fn ttft_p99_ms(&self) -> f64 {
+        let h = self.ttft_hist.read();
+        if h.is_empty() {
+            f64::NAN
+        } else {
+            h.value_at_quantile(0.99) as f64 / 1000.0
+        }
+    }
+
     /// Mark a request as started (in-flight)
     pub fn request_started(&self) {
         self.in_flight.fetch_add(1, Ordering::Relaxed);
@@ -298,6 +380,9 @@ impl MetricsCollector {
         self.rps_samples.write().clear();
         self.recent_request_times.write().clear();
         self.in_flight.store(0, Ordering::Relaxed);
+        self.retries.store(0, Ordering::Relaxed);
+        self.abandoned.store(0, Ordering::Relaxed);
+        self.dropped_arrivals.store(0, Ordering::Relaxed);
     }
 }
 

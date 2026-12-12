@@ -2,9 +2,25 @@
 
 mod collector;
 mod process;
+pub mod prometheus;
 
 pub use collector::*;
 pub use process::*;
+
+/// Where the scenario's load plan is now (published by the coordinator)
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LoadStatus {
+    /// Current segment: `warmup`, a phase name or `cooldown`
+    pub phase: String,
+    /// Paced arrival rate, `None` in closed-loop mode
+    pub target_rps: Option<f64>,
+    /// Users currently allowed to send
+    pub active_users: u32,
+    /// User cap of the current phase
+    pub users_cap: u32,
+    /// Traffic paused (scenario event or the TUI's `p` key)
+    pub paused: bool,
+}
 
 /// Gateway response metrics (aggregated)
 #[derive(Debug, Clone, Default)]
