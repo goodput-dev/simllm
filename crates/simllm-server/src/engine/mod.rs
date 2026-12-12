@@ -10,6 +10,7 @@ pub mod embed;
 pub mod fault;
 pub mod fixtures;
 pub mod logprobs;
+pub mod otlp;
 pub mod schema;
 pub mod state;
 pub mod util;

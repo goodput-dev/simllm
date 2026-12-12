@@ -106,7 +106,7 @@ bots:
 observability:
   prometheus:
     enabled: true
-    listen: 0.0.0.0:9090   # unused: /metrics is served on the main listener
+    listen: 0.0.0.0:9090   # extra /metrics listener; /metrics is also on the main listener
 
 storage:
   path: ./simllm_data
