@@ -12,9 +12,10 @@ pub struct MessagesRequest {
     /// Maximum number of tokens to generate (required in Claude API)
     pub max_tokens: u32,
 
-    /// System prompt (separate from messages in Claude API)
+    /// System prompt (separate from messages in Claude API): a string or an
+    /// array of text blocks, as the Messages API accepts both
     #[serde(default)]
-    pub system: Option<String>,
+    pub system: Option<AnthropicContent>,
 
     /// Whether to stream the response
     #[serde(default)]
@@ -188,7 +189,7 @@ impl MessagesRequest {
 
         // System prompt tokens
         if let Some(system) = &self.system {
-            tokens += (system.len() / 4) as u32;
+            tokens += (system.text_len() / 4) as u32;
         }
 
         // Message tokens
@@ -209,5 +210,28 @@ impl MessagesRequest {
         }
 
         tokens
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_accepts_string_and_blocks() {
+        let s: MessagesRequest = serde_json::from_str(
+            r#"{"model":"m","max_tokens":5,"system":"be brief",
+                "messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(s.system.unwrap().text_len(), 8);
+
+        let b: MessagesRequest = serde_json::from_str(
+            r#"{"model":"m","max_tokens":5,
+                "system":[{"type":"text","text":"be brief","cache_control":{"type":"ephemeral"}}],
+                "messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(b.system.unwrap().text_len(), 8);
     }
 }

@@ -27,14 +27,23 @@ simllm is a synthetic upstream LLM provider. Point your gateway, SDK or test sui
 - **Model your own providers:** capture real traffic with `simllm proxy`, fit a profile with `simllm fit`, and replay that behaviour offline.
 - **Drop it into CI with confidence:** no network calls, no telemetry, and releases are signed with an SBOM and SLSA provenance ([SECURITY.md](SECURITY.md)).
 
-## Quickstart in 60 seconds
-
-Build from source (Rust stable) and start the server with the demo profiles:
+## Install
 
 ```bash
-git clone https://github.com/goodput-dev/simllm && cd simllm
-cargo build --release --bins
-./target/release/simllm serve --config examples/demo/simllm.yaml   # listens on :8080
+curl -fsSL https://raw.githubusercontent.com/goodput-dev/simllm/main/install.sh | sh   # Linux, macOS
+brew install goodput-dev/tap/simllm                                                     # Homebrew
+docker run --rm -p 8080:8080 ghcr.io/goodput-dev/simllm                                 # container
+cargo install --locked --git https://github.com/goodput-dev/simllm simllm-server simllm-traffic  # from source
+```
+
+The script downloads the release archive for your OS and CPU (static musl builds on Linux), checks its sha256 and puts `simllm` and `simllm-traffic` in `~/.local/bin` (`INSTALL_DIR` to change it, `SIMLLM_VERSION=v0.1.0` to pin). Release archives for Linux x86_64/aarch64 (gnu and musl) and macOS x86_64/arm64 are on the [releases page](https://github.com/goodput-dev/simllm/releases), each with a `.sha256`, a cosign signature and SLSA provenance. More in the [install guide](https://simllm.goodput.dev/docs/install/).
+
+## Quickstart in 60 seconds
+
+Start the server with the demo profiles (the config is in [`examples/demo/`](examples/demo/simllm.yaml), and inside each release archive under `examples/`):
+
+```bash
+simllm serve --config examples/demo/simllm.yaml   # listens on :8080
 ```
 
 In a second terminal, send it OpenAI-style requests:
@@ -51,7 +60,7 @@ The `model` field picks a profile (`gpt-4`, `gpt-4o-mini`, `claude-3-sonnet`, `e
 Then put some load on it with the traffic generator and watch the dashboard:
 
 ```bash
-./target/release/simllm-traffic -c scripts/screenshots/traffic-direct.yaml \
+simllm-traffic -c scripts/screenshots/traffic-direct.yaml \
   --gateway-url http://127.0.0.1:8080 --duration 1m --tui
 ```
 
@@ -106,7 +115,6 @@ Everything simllm serves is also on `GET /metrics` in Prometheus format, labelle
 
 - Multi-provider profile composition per gateway policy
 - Baseline-versus-load regression reports from fitted profiles
-- Published container image
 
 Longer notes: [docs/roadmap.md](docs/roadmap.md).
 
@@ -128,6 +136,8 @@ simllm stands in for real providers wherever the other tools need an upstream: p
 ## Docs and configuration
 
 - **Configuration:** [`simllm.example.yaml`](simllm.example.yaml) is a minimal annotated config; [`examples/demo/`](examples/demo/) has the five demo profiles, a LiteLLM config and traffic configs. Reference: [provider profiles](docs/provider-profiles.md), [bot types](docs/bot-types.md), [config schema](documentation/docs/reference/config-schema.md).
+- **Docs site:** [simllm.goodput.dev/docs](https://simllm.goodput.dev/docs/): install, testing with SDKs, CI, fault injection, traffic and bench, metrics, API and CLI reference.
+- **Tests and CI:** [`examples/ci/simllm.yaml`](examples/ci/simllm.yaml) has one fast, seeded profile per failure mode (`fast`, `always-429`, `always-500`, `flaky`, `timeout`, `aborts`, `refuses`, `slow`); the container image ships it as `/etc/simllm/ci.yaml` (`SIMLLM_CONFIG=/etc/simllm/ci.yaml`).
 - **Install:** [installation](documentation/docs/getting-started/installation.md) (release archives, building from source).
 - **Gateways:** [gateway integration](docs/gateway-integration.md), [traffic generator and LiteLLM demo stack](docs/traffic-and-demo.md).
 - **Operations:** [observability](docs/observability.md), [deployment](docs/deployment.md), [API reference](documentation/docs/api/index.md).

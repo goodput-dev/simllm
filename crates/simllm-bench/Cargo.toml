@@ -3,6 +3,9 @@ name = "simllm-bench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
 description = "Load testing and benchmarking tool for SimLLM"
 
 [dependencies]

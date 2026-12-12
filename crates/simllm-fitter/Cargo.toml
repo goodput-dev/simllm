@@ -3,10 +3,13 @@ name = "simllm-fitter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
 description = "Profile fitting from production traces for SimLLM"
 
 [dependencies]
-simllm-core = { path = "../simllm-core" }
+simllm-core = { workspace = true }
 
 # Serialization
 serde = { workspace = true }

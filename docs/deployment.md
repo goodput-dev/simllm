@@ -40,7 +40,7 @@ spec:
     spec:
       containers:
         - name: simllm
-          image: simllm:latest
+          image: ghcr.io/goodput-dev/simllm:latest
           args: ["serve", "--config", "/etc/simllm.yaml"]
           ports:
             - containerPort: 8080

@@ -96,7 +96,7 @@ spec:
     spec:
       containers:
       - name: simllm
-        image: simllm/simllm:latest
+        image: ghcr.io/goodput-dev/simllm:latest
         ports:
         - containerPort: 8080
         livenessProbe:
@@ -122,7 +122,7 @@ spec:
 ```yaml
 services:
   simllm:
-    image: simllm/simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     ports:
       - "8080:8080"
     healthcheck:

@@ -33,19 +33,19 @@ into each instance to share it; there is no `--seed` CLI flag on `serve`.
 # docker-compose.yaml
 services:
   simllm-1:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     ports:
       - "8081:8080"
     command: ["serve", "--config", "/config.yaml"]
 
   simllm-2:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     ports:
       - "8082:8080"
     command: ["serve", "--config", "/config.yaml"]
 
   simllm-3:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     ports:
       - "8083:8080"
     command: ["serve", "--config", "/config.yaml"]
@@ -194,13 +194,13 @@ upstream simllm {
 # Fast model deployment
 services:
   simllm-fast:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     volumes:
       - ./fast-config.yaml:/config.yaml
 
 # Slow model deployment
   simllm-slow:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     volumes:
       - ./slow-config.yaml:/config.yaml
 ```

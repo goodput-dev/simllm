@@ -3,6 +3,10 @@ name = "simllm-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Config, provider profiles, distributions and API types for simllm"
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
 
 [dependencies]
 serde = { workspace = true }

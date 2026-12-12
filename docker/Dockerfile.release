@@ -1,0 +1,22 @@
+# Published image: ghcr.io/goodput-dev/simllm (linux/amd64, linux/arm64).
+# Built by .github/workflows/release.yml from the static musl release binaries,
+# which it places in dist/<arch>/ before running buildx.
+FROM alpine:3.21
+ARG TARGETARCH
+RUN apk add --no-cache ca-certificates curl \
+    && adduser -S -H -s /sbin/nologin simllm \
+    && mkdir -p /etc/simllm /var/lib/simllm && chown simllm /var/lib/simllm
+COPY dist/${TARGETARCH}/simllm dist/${TARGETARCH}/simllm-traffic /usr/local/bin/
+COPY examples/demo/simllm.yaml /etc/simllm/config.yaml
+COPY examples/ci/simllm.yaml /etc/simllm/ci.yaml
+USER simllm
+WORKDIR /var/lib/simllm
+ENV SIMLLM_CONFIG=/etc/simllm/config.yaml
+EXPOSE 8080
+HEALTHCHECK --interval=5s --timeout=3s --start-period=2s --retries=10 \
+    CMD curl -fs http://127.0.0.1:8080/health || exit 1
+LABEL org.opencontainers.image.source="https://github.com/goodput-dev/simllm" \
+      org.opencontainers.image.description="simllm: a synthetic, fully offline LLM provider for testing gateways and SDK clients" \
+      org.opencontainers.image.licenses="MIT"
+ENTRYPOINT ["simllm"]
+CMD ["serve"]

@@ -1,268 +1,158 @@
 //! Demo profiles for SimLLM Bench
 //!
-//! Pre-configured SimLLM profiles for common testing scenarios.
+//! Each demo profile is a complete simllm config (the same schema `simllm serve`
+//! loads). Every model the bench's LiteLLM config routes to gets a profile with the
+//! demo's latency, length and error settings, so any `--model` the gateway knows
+//! is served with the same behaviour.
 
 use crate::DemoProfile;
 
-/// Get the SimLLM configuration YAML for a demo profile
-pub fn get_demo_profile(profile: DemoProfile) -> &'static str {
+/// Models the generated LiteLLM config routes to simllm (see orchestrator.rs).
+pub const BENCH_MODELS: &[&str] = &[
+    "gpt-4",
+    "gpt-4-turbo",
+    "gpt-4o-mini",
+    "claude-3-opus",
+    "claude-3-sonnet",
+];
+
+struct Demo {
+    ttft_p50: f64,
+    ttft_p95: f64,
+    itl_mean: f64,
+    out_mean: f64,
+    p429: f64,
+    p500: f64,
+    /// Extra TTFT (ms) at 0, 25 and 50 RPS; None for no drift.
+    drift: Option<[f64; 3]>,
+}
+
+fn demo(profile: DemoProfile) -> Demo {
     match profile {
-        DemoProfile::Gpt4Like => GPT4_LIKE_PROFILE,
-        DemoProfile::Gpt4MiniLike => GPT4_MINI_LIKE_PROFILE,
-        DemoProfile::Claude3Like => CLAUDE3_LIKE_PROFILE,
-        DemoProfile::ErrorProne => ERROR_PRONE_PROFILE,
-        DemoProfile::HighLoad => HIGH_LOAD_PROFILE,
+        DemoProfile::Gpt4Like => Demo {
+            ttft_p50: 450.0,
+            ttft_p95: 2200.0,
+            itl_mean: 35.0,
+            out_mean: 150.0,
+            p429: 0.002,
+            p500: 0.001,
+            drift: None,
+        },
+        DemoProfile::Gpt4MiniLike => Demo {
+            ttft_p50: 180.0,
+            ttft_p95: 800.0,
+            itl_mean: 15.0,
+            out_mean: 120.0,
+            p429: 0.001,
+            p500: 0.001,
+            drift: None,
+        },
+        DemoProfile::Claude3Like => Demo {
+            ttft_p50: 800.0,
+            ttft_p95: 3500.0,
+            itl_mean: 30.0,
+            out_mean: 250.0,
+            p429: 0.003,
+            p500: 0.002,
+            drift: None,
+        },
+        DemoProfile::ErrorProne => Demo {
+            ttft_p50: 500.0,
+            ttft_p95: 2500.0,
+            itl_mean: 30.0,
+            out_mean: 100.0,
+            p429: 0.10,
+            p500: 0.10,
+            drift: None,
+        },
+        DemoProfile::HighLoad => Demo {
+            ttft_p50: 300.0,
+            ttft_p95: 1500.0,
+            itl_mean: 25.0,
+            out_mean: 120.0,
+            p429: 0.02,
+            p500: 0.01,
+            drift: Some([0.0, 1000.0, 3000.0]),
+        },
     }
 }
 
-/// GPT-4 like profile: moderate latency, low error rate
-const GPT4_LIKE_PROFILE: &str = r#"
-# GPT-4 Like Profile
-# Moderate latency with realistic variance
+/// Get the SimLLM configuration YAML for a demo profile
+pub fn get_demo_profile(profile: DemoProfile) -> String {
+    let d = demo(profile);
+    let drift = match d.drift {
+        Some([a, b, c]) => format!(
+            "\n        drift:\n          signal: rps\n          points:\n            - {{ at: 0, add_ms: {a} }}\n            - {{ at: 25, add_ms: {b} }}\n            - {{ at: 50, add_ms: {c} }}"
+        ),
+        None => String::new(),
+    };
+    let mut yaml = format!(
+        "# simllm bench demo profile: {profile}\nserver:\n  listen: 0.0.0.0:8080\n  seed: 42\n\nprofiles:\n"
+    );
+    for model in BENCH_MODELS {
+        yaml.push_str(&format!(
+            r#"  - name: {model}
+    protocol: openai
+    latency:
+      ttft_ms:
+        dist: lognormal
+        p50: {ttft_p50}
+        p95: {ttft_p95}{drift}
+      itl_ms:
+        dist: normal_pos
+        mean: {itl_mean}
+        jitter_pct: 30
+    tokens:
+      input_overhead_tokens: 10
+      output_len_tokens:
+        dist: negbin
+        mean: {out_mean}
+        dispersion: 0.5
+    errors:
+      http:
+        429: {{ base_prob: {p429} }}
+        500: {{ base_prob: {p500} }}
+"#,
+            ttft_p50 = d.ttft_p50,
+            ttft_p95 = d.ttft_p95,
+            itl_mean = d.itl_mean,
+            out_mean = d.out_mean,
+            p429 = d.p429,
+            p500 = d.p500,
+        ));
+    }
+    yaml.push_str(
+        r#"
+bots:
+  - name: bench
+    weight: 1.0
+    prompt_set: general
 
-defaults:
-  ttft:
-    distribution: log_normal
-    params:
-      p50_ms: 450
-      p95_ms: 2200
+observability:
+  prometheus:
+    enabled: true
+    listen: 0.0.0.0:9090
+"#,
+    );
+    yaml
+}
 
-  itl:
-    distribution: gamma
-    params:
-      mean_ms: 35
-      std_dev_ms: 15
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::ValueEnum;
 
-  output_tokens:
-    distribution: normal
-    params:
-      mean: 150
-      std_dev: 80
-      min: 10
-      max: 500
-
-  errors:
-    rate: 0.002
-    types:
-      - code: 429
-        weight: 0.6
-        message: "Rate limit exceeded"
-      - code: 500
-        weight: 0.3
-        message: "Internal server error"
-      - code: 503
-        weight: 0.1
-        message: "Service unavailable"
-
-models:
-  gpt-4:
-    inherit: defaults
-
-  gpt-4-turbo:
-    ttft:
-      params:
-        p50_ms: 350
-        p95_ms: 1800
-    itl:
-      params:
-        mean_ms: 25
-        std_dev_ms: 10
-"#;
-
-/// GPT-4 Mini like profile: fast responses
-const GPT4_MINI_LIKE_PROFILE: &str = r#"
-# GPT-4 Mini Like Profile
-# Fast responses with low latency
-
-defaults:
-  ttft:
-    distribution: log_normal
-    params:
-      p50_ms: 180
-      p95_ms: 800
-
-  itl:
-    distribution: gamma
-    params:
-      mean_ms: 15
-      std_dev_ms: 8
-
-  output_tokens:
-    distribution: normal
-    params:
-      mean: 100
-      std_dev: 50
-      min: 5
-      max: 300
-
-  errors:
-    rate: 0.001
-    types:
-      - code: 429
-        weight: 0.7
-        message: "Rate limit exceeded"
-      - code: 500
-        weight: 0.3
-        message: "Internal server error"
-
-models:
-  gpt-4o-mini:
-    inherit: defaults
-"#;
-
-/// Claude-3 like profile: slower TTFT, thoughtful responses
-const CLAUDE3_LIKE_PROFILE: &str = r#"
-# Claude-3 Like Profile
-# Slower TTFT but consistent generation
-
-defaults:
-  ttft:
-    distribution: log_normal
-    params:
-      p50_ms: 800
-      p95_ms: 3500
-
-  itl:
-    distribution: gamma
-    params:
-      mean_ms: 40
-      std_dev_ms: 20
-
-  output_tokens:
-    distribution: normal
-    params:
-      mean: 200
-      std_dev: 100
-      min: 20
-      max: 800
-
-  errors:
-    rate: 0.005
-    types:
-      - code: 429
-        weight: 0.5
-        message: "Rate limit exceeded"
-      - code: 500
-        weight: 0.3
-        message: "Internal server error"
-      - code: 529
-        weight: 0.2
-        message: "Overloaded"
-
-models:
-  claude-3-opus:
-    inherit: defaults
-    ttft:
-      params:
-        p50_ms: 1200
-        p95_ms: 5000
-
-  claude-3-sonnet:
-    inherit: defaults
-"#;
-
-/// Error-prone profile: high error rates for testing error handling
-const ERROR_PRONE_PROFILE: &str = r#"
-# Error-Prone Profile
-# High error rates for testing retry logic and error handling
-
-defaults:
-  ttft:
-    distribution: log_normal
-    params:
-      p50_ms: 500
-      p95_ms: 2000
-
-  itl:
-    distribution: gamma
-    params:
-      mean_ms: 30
-      std_dev_ms: 15
-
-  output_tokens:
-    distribution: normal
-    params:
-      mean: 100
-      std_dev: 50
-      min: 10
-      max: 300
-
-  errors:
-    rate: 0.15
-    types:
-      - code: 429
-        weight: 0.4
-        message: "Rate limit exceeded. Please retry after 30 seconds."
-      - code: 500
-        weight: 0.25
-        message: "Internal server error"
-      - code: 502
-        weight: 0.15
-        message: "Bad gateway"
-      - code: 503
-        weight: 0.15
-        message: "Service temporarily unavailable"
-      - code: 504
-        weight: 0.05
-        message: "Gateway timeout"
-
-models:
-  error-prone:
-    inherit: defaults
-"#;
-
-/// High-load profile: aggressive drift for stress testing
-const HIGH_LOAD_PROFILE: &str = r#"
-# High-Load Profile
-# Simulates degradation under heavy load with drift
-
-defaults:
-  ttft:
-    distribution: log_normal
-    params:
-      p50_ms: 300
-      p95_ms: 1500
-    drift:
-      type: linear
-      rate_per_minute: 50
-      max_multiplier: 3.0
-
-  itl:
-    distribution: gamma
-    params:
-      mean_ms: 25
-      std_dev_ms: 12
-    drift:
-      type: linear
-      rate_per_minute: 5
-      max_multiplier: 2.0
-
-  output_tokens:
-    distribution: normal
-    params:
-      mean: 120
-      std_dev: 60
-      min: 10
-      max: 400
-
-  errors:
-    rate: 0.02
-    drift:
-      type: exponential
-      rate_per_minute: 0.01
-      max_rate: 0.20
-    types:
-      - code: 429
-        weight: 0.5
-        message: "Rate limit exceeded"
-      - code: 503
-        weight: 0.3
-        message: "Service overloaded"
-      - code: 504
-        weight: 0.2
-        message: "Gateway timeout"
-
-models:
-  high-load:
-    inherit: defaults
-"#;
+    #[test]
+    fn every_demo_profile_is_a_valid_simllm_config() {
+        for p in DemoProfile::value_variants() {
+            let yaml = get_demo_profile(*p);
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("simllm.yaml");
+            std::fs::write(&path, &yaml).unwrap();
+            let config = simllm_core::config::load_config(&path)
+                .unwrap_or_else(|e| panic!("{p}: {e}\n{yaml}"));
+            let names: Vec<_> = config.profiles.iter().map(|p| p.name.as_str()).collect();
+            assert_eq!(names, BENCH_MODELS);
+        }
+    }
+}

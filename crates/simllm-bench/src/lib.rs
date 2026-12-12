@@ -95,6 +95,14 @@ pub struct BenchArgs {
     #[arg(short, long, default_value = "gpt-4")]
     pub model: String,
 
+    /// Host port for the simllm container
+    #[arg(long, default_value = "8080")]
+    pub simllm_port: u16,
+
+    /// Host port for the gateway container (default: 4000 LiteLLM, 8787 Portkey)
+    #[arg(long)]
+    pub gateway_port: Option<u16>,
+
     /// Docker Compose project name
     #[arg(long, default_value = "simllm-bench")]
     pub project_name: String,
@@ -189,7 +197,7 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
         std::fs::read_to_string(config_path)?
     } else {
         let profile = args.demo_profile.unwrap_or(DemoProfile::Gpt4Like);
-        profiles::get_demo_profile(profile).to_string()
+        profiles::get_demo_profile(profile)
     };
 
     // Create orchestrator
@@ -197,6 +205,8 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
         config.project_name.clone(),
         config.gateway,
         simllm_config,
+        args.simllm_port,
+        args.gateway_port,
     )?;
 
     // Start containers

@@ -113,7 +113,7 @@ config that enables OTel and points at the collector:
 ```yaml
 services:
   simllm:
-    image: simllm:latest
+    image: ghcr.io/goodput-dev/simllm:latest
     # config.yaml contains:
     #   observability:
     #     otel:

@@ -1,0 +1,81 @@
+name: Docs examples
+
+# Runs the CI snippets from https://simllm.goodput.dev/docs/ci/ against a published
+# release: simllm as a service container, and simllm installed with install.sh.
+# Run it by hand after a release (Actions > Docs examples > Run workflow).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to test (e.g. v0.1.0)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  service-container:
+    runs-on: ubuntu-latest
+    services:
+      simllm:
+        image: ghcr.io/goodput-dev/simllm:latest
+        env:
+          SIMLLM_CONFIG: /etc/simllm/ci.yaml
+        ports:
+          - 8080:8080
+    steps:
+      - run: curl -fsS localhost:8080/v1/models
+      - name: Fault profiles answer as documented
+        run: |
+          code() { curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/chat/completions \
+            -H 'Content-Type: application/json' -d "{\"model\":\"$1\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"; }
+          test "$(code fast)" = 200
+          test "$(code always-429)" = 429
+          test "$(code always-500)" = 500
+          test "$(code timeout)" = 504
+          test "$(code refuses)" = 200
+
+  binary:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install simllm
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/goodput-dev/simllm/main/install.sh \
+            | SIMLLM_VERSION=${{ inputs.version }} sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Start simllm
+        run: |
+          simllm serve --config examples/ci/simllm.yaml --listen 127.0.0.1:8080 \
+            --storage "$RUNNER_TEMP/simllm" > "$RUNNER_TEMP/simllm.log" 2>&1 &
+          for _ in $(seq 50); do curl -fs 127.0.0.1:8080/health && exit 0; sleep 0.2; done
+          cat "$RUNNER_TEMP/simllm.log"; exit 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: OpenAI and Anthropic SDKs
+        env:
+          OPENAI_BASE_URL: http://127.0.0.1:8080/v1
+          OPENAI_API_KEY: sk-simllm
+        run: |
+          pip install -q openai anthropic
+          python - <<'PY'
+          import anthropic, openai
+          o = openai.OpenAI(max_retries=0)
+          r = o.chat.completions.create(model="fast", max_tokens=5, messages=[{"role": "user", "content": "hi"}])
+          assert r.usage.completion_tokens == 5 and r.choices[0].finish_reason == "length", r
+          try:
+              o.chat.completions.create(model="always-429", messages=[{"role": "user", "content": "hi"}])
+              raise SystemExit("expected a 429")
+          except openai.RateLimitError:
+              pass
+          a = anthropic.Anthropic(base_url="http://127.0.0.1:8080", api_key="sk-simllm")
+          m = a.messages.create(model="fast", max_tokens=5, system=[{"type": "text", "text": "Be brief."}],
+                                messages=[{"role": "user", "content": "hi"}])
+          assert m.stop_reason == "max_tokens", m
+          print("ok")
+          PY

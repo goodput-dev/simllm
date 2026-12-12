@@ -3,6 +3,9 @@ name = "simllm-traffic"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
 description = "Realistic LLM traffic generation for SimLLM demos"
 
 [dependencies]
@@ -10,7 +13,7 @@ description = "Realistic LLM traffic generation for SimLLM demos"
 simllm-core.workspace = true
 
 # HTTP client
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 
 # Async
 tokio.workspace = true
@@ -42,9 +45,6 @@ bytes = "1"
 ratatui = "0.30"
 crossterm = "0.29"
 
-# Process monitoring
-procfs = "0.18"
-
 # Metrics export
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
@@ -54,3 +54,7 @@ hdrhistogram = "7.5"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+
+# Process monitoring (Linux only; other platforms report stub process metrics)
+[target.'cfg(target_os = "linux")'.dependencies]
+procfs = "0.18"
