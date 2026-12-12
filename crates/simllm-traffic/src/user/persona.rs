@@ -193,6 +193,11 @@ pub struct RetryBehavior {
     /// Retry on these status codes
     #[serde(default = "default_retry_codes")]
     pub retry_on: Vec<u16>,
+
+    /// First delay of the exponential backoff in milliseconds (doubles per
+    /// retry, capped at 30 s). Default 1000.
+    #[serde(default)]
+    pub backoff_base_ms: Option<u64>,
 }
 
 impl Default for RetryBehavior {
@@ -201,6 +206,7 @@ impl Default for RetryBehavior {
             max_retries: default_max_retries(),
             backoff: BackoffStrategy::default(),
             retry_on: default_retry_codes(),
+            backoff_base_ms: None,
         }
     }
 }
@@ -217,7 +223,7 @@ fn default_retry_codes() -> Vec<u16> {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BackoffStrategy {
-    /// Exponential backoff (default)
+    /// Exponential backoff (default): `backoff_base_ms` (1 s), doubling
     #[default]
     Exponential,
 

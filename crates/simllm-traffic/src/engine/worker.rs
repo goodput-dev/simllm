@@ -8,11 +8,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 
+use super::LoadControl;
 use crate::config::ModelSelectionConfig;
 use crate::gateway::{ChatRequest, Gateway};
 use crate::monitor::MetricsCollector;
 use crate::prompt::{PromptRegistry, ResolvedPrompt};
-use crate::user::{ChatMessage, PersonaConfig, ThinkTimeConfig, UserSession};
+use crate::user::{
+    BackoffStrategy, ChatMessage, PersonaConfig, RetryBehavior, ThinkTimeConfig, UserSession,
+};
 
 /// Result of a single request
 #[derive(Debug, Clone)]
@@ -49,92 +52,154 @@ pub struct RequestResult {
 
     /// Timestamp
     pub timestamp: chrono::DateTime<chrono::Utc>,
+
+    /// Attempt number for this turn (0 = first try, 1+ = retries)
+    pub attempt: u32,
+
+    /// The user closed the stream before the end (`behavior.abandon_rate`).
+    /// Counted as a success; total latency is not recorded for it.
+    pub abandoned: bool,
+}
+
+/// Everything a user shares with the other users of a run.
+#[derive(Clone)]
+pub struct WorkerContext {
+    /// Gateway to send requests to
+    pub gateway: Arc<dyn Gateway>,
+    /// Prompt registry
+    pub prompt_registry: Arc<PromptRegistry>,
+    /// Global model selection
+    pub model_config: ModelSelectionConfig,
+    /// Results channel
+    pub result_tx: mpsc::Sender<RequestResult>,
+    /// Shutdown signal
+    pub shutdown_rx: watch::Receiver<bool>,
+    /// Metrics
+    pub collector: Arc<MetricsCollector>,
+    /// Load control (active users, pacing, pause)
+    pub control: Arc<LoadControl>,
 }
 
 /// Traffic worker representing a single simulated user
 pub struct TrafficWorker {
     id: u32,
     persona: PersonaConfig,
-    gateway: Arc<dyn Gateway>,
-    prompt_registry: Arc<PromptRegistry>,
-    model_config: ModelSelectionConfig,
-    result_tx: mpsc::Sender<RequestResult>,
-    shutdown_rx: watch::Receiver<bool>,
-    collector: Arc<MetricsCollector>,
+    ctx: WorkerContext,
     rng: ChaCha8Rng,
     session: Option<UserSession>,
+    /// Skip the first admission (a user added to serve a paced arrival).
+    pre_admitted: bool,
+}
+
+/// Default first delay of the exponential backoff (doubles per retry).
+pub const EXPONENTIAL_BASE_SECS: f64 = 1.0;
+/// Upper bound on any backoff delay.
+pub const MAX_BACKOFF_SECS: f64 = 30.0;
+
+/// Delay before retry `attempt` (1-based).
+pub fn backoff_delay(retry: &RetryBehavior, attempt: u32) -> Duration {
+    let secs = match &retry.backoff {
+        BackoffStrategy::Exponential => {
+            let base = retry
+                .backoff_base_ms
+                .map(|ms| ms as f64 / 1000.0)
+                .unwrap_or(EXPONENTIAL_BASE_SECS);
+            base * 2f64.powi(attempt.saturating_sub(1).min(16) as i32)
+        }
+        BackoffStrategy::Linear { increment_secs } => increment_secs * attempt as f64,
+        BackoffStrategy::Fixed { delay_secs } => *delay_secs,
+    };
+    Duration::from_secs_f64(secs.clamp(0.0, MAX_BACKOFF_SECS))
+}
+
+/// Whether a failed attempt should be retried under `retry`.
+pub fn should_retry(retry: &RetryBehavior, result: &RequestResult) -> bool {
+    !result.success
+        && result.attempt < retry.max_retries
+        && result
+            .status_code
+            .is_some_and(|code| retry.retry_on.contains(&code))
 }
 
 impl TrafficWorker {
-    /// Create a new traffic worker
-    //
-    // Args are the fixed per-worker wiring (id, seed, persona, gateway,
-    // registry, channels, metrics); a params struct would only re-name them.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        id: u32,
-        seed: u64,
-        persona: PersonaConfig,
-        gateway: Arc<dyn Gateway>,
-        prompt_registry: Arc<PromptRegistry>,
-        model_config: ModelSelectionConfig,
-        result_tx: mpsc::Sender<RequestResult>,
-        shutdown_rx: watch::Receiver<bool>,
-        collector: Arc<MetricsCollector>,
-    ) -> Self {
+    /// Create a new traffic worker. `id` is the user's index in the run (it
+    /// decides when the user is active); `seed` makes its choices
+    /// reproducible.
+    pub fn new(id: u32, seed: u64, persona: PersonaConfig, ctx: WorkerContext) -> Self {
         Self {
             id,
             persona,
-            gateway,
-            prompt_registry,
-            model_config,
-            result_tx,
-            shutdown_rx,
-            collector,
+            ctx,
             rng: ChaCha8Rng::seed_from_u64(seed),
             session: None,
+            pre_admitted: false,
         }
+    }
+
+    /// Start the first turn without waiting for admission (used for users
+    /// added to serve a paced arrival that no existing user could take).
+    pub fn pre_admitted(mut self) -> Self {
+        self.pre_admitted = true;
+        self
     }
 
     /// Run the worker loop
     pub async fn run(mut self) {
+        let mut shutdown_rx = self.ctx.shutdown_rx.clone();
         loop {
-            // Check for shutdown
-            if *self.shutdown_rx.borrow() {
+            if *shutdown_rx.borrow() {
                 break;
             }
 
-            // Ensure we have a session
+            // Wait until this user may start a turn (active, not paused,
+            // and in paced mode: holding an arrival).
+            if !std::mem::take(&mut self.pre_admitted)
+                && !self.ctx.control.admit(self.id, &mut shutdown_rx).await
+            {
+                break;
+            }
+
             self.ensure_session();
-
-            // Select a prompt
             let prompt = self.select_prompt();
-
-            // Select a model
             let model = self.select_model();
 
-            // Build and send the request (track in-flight)
-            self.collector.request_started();
-            let result = self.send_request(&prompt, &model).await;
-            self.collector.request_finished();
+            // One turn: the first attempt plus retries.
+            let mut attempt = 0;
+            let result = loop {
+                self.ctx.collector.request_started();
+                let mut result = self.send_request(&prompt, &model).await;
+                self.ctx.collector.request_finished();
+                result.attempt = attempt;
 
-            // Record the result
-            tracing::debug!(
-                worker_id = self.id,
-                success = result.success,
-                latency_ms = result.total_latency_ms,
-                tokens = result.tokens_received,
-                model = %result.model,
-                "Request completed"
-            );
-
-            if let Err(e) = self.result_tx.send(result.clone()).await {
-                tracing::error!(
+                tracing::debug!(
                     worker_id = self.id,
-                    error = %e,
-                    "Failed to send result to collector - channel closed?"
+                    success = result.success,
+                    attempt,
+                    latency_ms = result.total_latency_ms,
+                    tokens = result.tokens_received,
+                    model = %result.model,
+                    "Request completed"
                 );
-            }
+
+                if let Err(e) = self.ctx.result_tx.send(result.clone()).await {
+                    tracing::error!(
+                        worker_id = self.id,
+                        error = %e,
+                        "Failed to send result to collector - channel closed?"
+                    );
+                }
+
+                if !should_retry(&self.persona.behavior.retry, &result) {
+                    break result;
+                }
+                attempt += 1;
+                self.ctx.collector.record_retry();
+                let delay = backoff_delay(&self.persona.behavior.retry, attempt);
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {}
+                    _ = shutdown_rx.changed() => return,
+                }
+            };
 
             // Update session if successful
             if result.success {
@@ -149,13 +214,11 @@ impl TrafficWorker {
                 }
             }
 
-            // Calculate think time
+            // Think time before the next turn
             let think_time = self.calculate_think_time(&result);
-
-            // Wait with shutdown check
             tokio::select! {
                 _ = tokio::time::sleep(think_time) => {}
-                _ = self.shutdown_rx.changed() => {
+                _ = shutdown_rx.changed() => {
                     break;
                 }
             }
@@ -177,7 +240,8 @@ impl TrafficWorker {
     }
 
     fn select_prompt(&mut self) -> ResolvedPrompt {
-        self.prompt_registry
+        self.ctx
+            .prompt_registry
             .select(&mut self.rng, &self.persona.prompt_categories)
             .unwrap_or_else(|| {
                 // Fallback prompt
@@ -209,11 +273,12 @@ impl TrafficWorker {
         }
 
         // Fall back to global model selection
-        if !self.model_config.models.is_empty() {
-            let total_weight: f64 = self.model_config.models.iter().map(|m| m.weight).sum();
+        let model_config = &self.ctx.model_config;
+        if !model_config.models.is_empty() {
+            let total_weight: f64 = model_config.models.iter().map(|m| m.weight).sum();
             if total_weight > 0.0 {
                 let mut roll = self.rng.random::<f64>() * total_weight;
-                for model in &self.model_config.models {
+                for model in &model_config.models {
                     roll -= model.weight;
                     if roll <= 0.0 {
                         return model.gateway_model.clone().unwrap_or(model.name.clone());
@@ -244,12 +309,22 @@ impl TrafficWorker {
         }
         messages.extend(prompt.messages.clone());
 
+        let max_tokens = prompt.max_tokens.unwrap_or(500);
         let request = ChatRequest::new(model, messages)
             .with_stream(prompt.stream)
-            .with_max_tokens(prompt.max_tokens.unwrap_or(500));
+            .with_max_tokens(max_tokens);
+
+        // Abandonment: with probability `abandon_rate` the user stops reading
+        // after a uniformly random number of content chunks (1 to half of
+        // max_tokens) and closes the stream.
+        let abandon_after = abandon_point(
+            &mut self.rng,
+            self.persona.behavior.abandon_rate,
+            max_tokens,
+        );
 
         // Send streaming request
-        let stream_result = self.gateway.chat_completion_stream(request).await;
+        let stream_result = self.ctx.gateway.chat_completion_stream(request).await;
 
         match stream_result {
             Ok(mut response) => {
@@ -257,6 +332,8 @@ impl TrafficWorker {
                 let mut tokens_received: u32 = 0;
                 let mut total_content_len: usize = 0;
                 let mut error: Option<String> = None;
+                let mut content_chunks: u32 = 0;
+                let mut abandoned = false;
 
                 // Process stream
                 while let Some(chunk_result) = response.stream.next().await {
@@ -277,9 +354,16 @@ impl TrafficWorker {
                                 total_content_len += content.len();
                                 let estimated_tokens = (content.len() as u32 / 4).max(1);
                                 tokens_received += estimated_tokens;
+                                content_chunks += 1;
                             }
 
                             if chunk.is_final {
+                                break;
+                            }
+
+                            if abandon_after.is_some_and(|n| content_chunks >= n) {
+                                // Dropping the stream closes the connection.
+                                abandoned = true;
                                 break;
                             }
                         }
@@ -317,6 +401,8 @@ impl TrafficWorker {
                     persona: self.persona.name.clone(),
                     category: prompt.category.clone(),
                     timestamp: chrono::Utc::now(),
+                    attempt: 0,
+                    abandoned,
                 }
             }
             Err(e) => {
@@ -334,18 +420,19 @@ impl TrafficWorker {
                     persona: self.persona.name.clone(),
                     category: prompt.category.clone(),
                     timestamp: chrono::Utc::now(),
+                    attempt: 0,
+                    abandoned: false,
                 }
             }
         }
     }
 
-    fn calculate_think_time(&self, result: &RequestResult) -> Duration {
+    fn calculate_think_time(&mut self, result: &RequestResult) -> Duration {
         match &self.persona.behavior.think_time {
             ThinkTimeConfig::Fixed { seconds } => Duration::from_secs_f64(*seconds),
 
             ThinkTimeConfig::Distribution { dist } => {
-                let mut rng = self.rng.clone();
-                let seconds = dist.sample(&mut rng).max(0.0);
+                let seconds = dist.sample(&mut self.rng).max(0.0);
                 Duration::from_secs_f64(seconds)
             }
 
@@ -363,14 +450,100 @@ impl TrafficWorker {
                 reading_wpm,
                 think_dist,
             } => {
-                let mut rng = self.rng.clone();
                 // Estimate words from tokens (roughly 0.75 words per token)
                 let words = result.tokens_received as f64 * 0.75;
                 let read_time_minutes = words / reading_wpm;
                 let read_time_secs = read_time_minutes * 60.0;
-                let think_secs = think_dist.sample(&mut rng).max(0.0);
+                let think_secs = think_dist.sample(&mut self.rng).max(0.0);
                 Duration::from_secs_f64(read_time_secs + think_secs)
             }
         }
+    }
+}
+
+/// Number of content chunks after which the user abandons the stream, or
+/// `None` if it reads to the end.
+pub fn abandon_point<R: rand::Rng>(rng: &mut R, abandon_rate: f64, max_tokens: u32) -> Option<u32> {
+    if abandon_rate <= 0.0 || rng.random::<f64>() >= abandon_rate {
+        return None;
+    }
+    let upper = (max_tokens / 2).max(1);
+    Some(rng.random_range(1..=upper))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed(code: Option<u16>, attempt: u32) -> RequestResult {
+        RequestResult {
+            request_id: "r".into(),
+            success: false,
+            status_code: code,
+            error: Some("x".into()),
+            ttft_ms: None,
+            total_latency_ms: 1.0,
+            tokens_received: 0,
+            model: "m".into(),
+            persona: "p".into(),
+            category: "c".into(),
+            timestamp: chrono::Utc::now(),
+            attempt,
+            abandoned: false,
+        }
+    }
+
+    #[test]
+    fn retry_policy_follows_codes_and_max() {
+        let retry = RetryBehavior::default(); // 3 retries on 429/5xx
+        assert!(should_retry(&retry, &failed(Some(429), 0)));
+        assert!(should_retry(&retry, &failed(Some(500), 2)));
+        assert!(!should_retry(&retry, &failed(Some(500), 3)));
+        assert!(!should_retry(&retry, &failed(Some(400), 0)));
+        assert!(!should_retry(&retry, &failed(None, 0)));
+        let mut ok = failed(Some(500), 0);
+        ok.success = true;
+        assert!(!should_retry(&retry, &ok));
+        let none = RetryBehavior {
+            max_retries: 0,
+            ..RetryBehavior::default()
+        };
+        assert!(!should_retry(&none, &failed(Some(429), 0)));
+    }
+
+    #[test]
+    fn backoff_strategies() {
+        let with = |backoff, base| RetryBehavior {
+            backoff,
+            backoff_base_ms: base,
+            ..RetryBehavior::default()
+        };
+        let e = with(BackoffStrategy::Exponential, None);
+        assert_eq!(backoff_delay(&e, 1), Duration::from_secs(1));
+        assert_eq!(backoff_delay(&e, 3), Duration::from_secs(4));
+        assert_eq!(backoff_delay(&e, 20), Duration::from_secs(30));
+        let e = with(BackoffStrategy::Exponential, Some(250));
+        assert_eq!(backoff_delay(&e, 2), Duration::from_millis(500));
+        let l = with(
+            BackoffStrategy::Linear {
+                increment_secs: 0.5,
+            },
+            None,
+        );
+        assert_eq!(backoff_delay(&l, 3), Duration::from_millis(1500));
+        let f = with(BackoffStrategy::Fixed { delay_secs: 2.0 }, None);
+        assert_eq!(backoff_delay(&f, 5), Duration::from_secs(2));
+    }
+
+    #[test]
+    fn abandon_point_respects_rate() {
+        let mut rng = ChaCha8Rng::seed_from_u64(1);
+        assert!((0..100).all(|_| abandon_point(&mut rng, 0.0, 100).is_none()));
+        assert!((0..100)
+            .all(|_| abandon_point(&mut rng, 1.0, 100).is_some_and(|n| (1..=50).contains(&n))));
+        let hits = (0..10_000)
+            .filter(|_| abandon_point(&mut rng, 0.25, 100).is_some())
+            .count();
+        assert!((2200..2800).contains(&hits), "{hits}");
     }
 }

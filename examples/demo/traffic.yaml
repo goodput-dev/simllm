@@ -27,10 +27,10 @@ personas:
         base_seconds: 3.0
         per_token_seconds: 0.05
         max_seconds: 30.0
-      abandon_rate: 0.02  # 2% abandon conversations
+      abandon_rate: 0.02  # 2% of replies are closed mid-stream
       retry:
         max_retries: 2
-        backoff_base_ms: 1000
+        backoff_base_ms: 1000   # exponential backoff: 1 s, 2 s, ... (max 30 s)
     prompt_categories:
       - coding
       - debugging
@@ -115,12 +115,27 @@ model_selection:
     # type: persona_based  # Let persona determine model
 
 # Default scenario configuration
+# The timeline (warmup, phases, cooldown) is scaled to `duration` (or --duration).
 scenario:
   name: steady-state
   duration: 5m
-  warmup: 30s
+  warmup: 30s           # ramp the users up from zero over the first 30 s
 
-  # Phase configuration (optional)
+  # Phases (optional). Without phases the configured users run for the whole
+  # scenario. Each phase may set:
+  #   target_rps: 20            # paced arrivals; users are added when all are busy
+  #   target_concurrency: 40    # active users (absolute), or
+  #   load_factor: 2.0          # active users relative to the personas' total
+  #   ramp: { ramp_type: linear, duration: 30s }   # linear | exponential |
+  #                                                # { step_function: { steps: 4 } }
+  # Example:
+  # phases:
+  #   - { name: baseline, duration: 3m, load_factor: 1.0 }
+  #   - { name: spike, duration: 1m, load_factor: 3.0, ramp: { ramp_type: linear, duration: 15s } }
+  #   - { name: recovery, duration: 1m, load_factor: 1.0 }
+  # events:   # spike (multiplier), pause / resume; model_failure is logged, not applied
+  #   - { at: 4m, event: { type: spike, multiplier: 2.0 }, duration: 20s }
+  # max_users: 1000   # upper bound when target_rps adds users
   phases: []
 
 # Monitoring configuration
@@ -140,25 +155,20 @@ monitoring:
     enabled: false  # Enable via CLI flag
     refresh_ms: 100
 
-# Scenarios can be overridden via CLI
+# Scenarios can be overridden via CLI (--scenario NAME, --duration 2m)
 # Available built-in scenarios:
 #
-# steady-state: Constant load for baseline measurement
-#   - Maintains configured user count
-#   - Good for measuring baseline performance
+# steady-state: the configured users for the whole run (10m)
 #
-# ramp-up: Gradual increase to target load
-#   - Starts with 10% users, increases over warmup period
-#   - Good for observing scaling behavior
+# ramp-up: 10% of the configured users, linear ramp to 100% over 10m,
+#   then 5m sustained (15m)
 #
-# load-spike: Sudden traffic burst
-#   - Normal load, then 3x spike for 30s, then recovery
-#   - Good for testing gateway resilience
+# load-spike: 1m warmup, 5m baseline, 2m at 3x the users (30s ramp),
+#   8m recovery (15m)
 #
-# fallback-test: Inject failures to test fallbacks
-#   - Routes some traffic to error-prone model
-#   - Good for testing LiteLLM fallback configuration
+# fallback-test: steady load with two model_failure events (10m). The
+#   generator cannot make the server fail: the events are logged, not
+#   applied. Configure the failures in simllm (e.g. the error-prone profile).
 #
-# chaos: Random failures and latency injection
-#   - Unpredictable load and error patterns
-#   - Good for stress testing
+# routing-stress: 15 RPS paced arrivals (30s ramp), held 4m, then down
+#   to 5 RPS (5m)
