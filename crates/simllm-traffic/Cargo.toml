@@ -45,9 +45,6 @@ bytes = "1"
 ratatui = "0.30"
 crossterm = "0.29"
 
-# Process monitoring
-procfs = "0.18"
-
 # Metrics export
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
@@ -57,3 +54,7 @@ hdrhistogram = "7.5"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+
+# Process monitoring (Linux only; other platforms report stub process metrics)
+[target.'cfg(target_os = "linux")'.dependencies]
+procfs = "0.18"
