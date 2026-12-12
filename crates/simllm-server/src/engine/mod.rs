@@ -15,7 +15,6 @@ pub mod state;
 pub mod util;
 
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, HeaderValue};
@@ -1246,15 +1245,18 @@ impl Drop for Tracker {
 }
 
 /// Shared helper: request JSON body or a dialect-specific 400.
+///
+/// Bodies are parsed by axum's JSON body parser into an untyped
+/// `serde_json::Value` (no polymorphic or typed deserialization; serde_json's
+/// recursion limit applies) and the router caps body size.
 pub fn parse_json(dialect: Dialect, body: &[u8]) -> Result<Value, Response> {
-    match serde_json::from_slice::<Value>(body) {
-        Ok(v) if v.is_object() => Ok(v),
+    match axum::Json::<Value>::from_bytes(body) {
+        Ok(axum::Json(v)) if v.is_object() => Ok(v),
         Ok(_) => Err(Fault::bad_request("Request body must be a JSON object.").render(dialect, "")),
         Err(e) => Err(Fault::bad_request(format!(
-            "We could not parse the JSON body of your request. ({e})"
+            "We could not parse the JSON body of your request. ({})",
+            e.body_text()
         ))
         .render(dialect, "")),
     }
 }
-
-pub type SharedState = Arc<state::Extras>;
