@@ -175,9 +175,18 @@ impl LoadControl {
 }
 
 fn sub_saturating(a: &AtomicUsize, n: usize) {
-    let _ = a.fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
-        Some(v.saturating_sub(n))
-    });
+    let mut cur = a.load(Ordering::Acquire);
+    loop {
+        match a.compare_exchange_weak(
+            cur,
+            cur.saturating_sub(n),
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return,
+            Err(actual) => cur = actual,
+        }
+    }
 }
 
 #[cfg(test)]
