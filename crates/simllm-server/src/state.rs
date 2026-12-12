@@ -87,6 +87,13 @@ impl AppState {
                     .find(|p| p.name == tail || p.aliases.iter().any(|a| a == tail))
             })
             .or_else(|| {
+                // Ollama-style tags: "llama3.2:latest" answers as "llama3.2".
+                let untagged = model.rsplit_once(':').map(|(m, _)| m)?;
+                profiles
+                    .iter()
+                    .find(|p| p.name == untagged || p.aliases.iter().any(|a| a == untagged))
+            })
+            .or_else(|| {
                 if self.config.server.strict_models {
                     None
                 } else {

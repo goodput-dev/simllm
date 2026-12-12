@@ -229,8 +229,9 @@ pub async fn chat_impl(state: AppState, ctx: Ctx, body: Bytes) -> Response {
         Err(r) => return r,
     };
     let id = format!("chatcmpl-{}", &p.adm.request_id[4..]);
+    let azure = ctx.dialect == Dialect::Azure;
     if p.spec.stream {
-        return chat_stream(p, id, include_usage);
+        return chat_stream(p, id, include_usage, azure);
     }
     p.wait_generation().await;
     let usage = p.usage();
@@ -252,12 +253,16 @@ pub async fn chat_impl(state: AppState, ctx: Ctx, body: Bytes) -> Response {
                     .map(|t| json!({"id": t.id, "type": "function", "function": {"name": t.name, "arguments": t.arguments}}))
                     .collect();
             }
-            json!({
+            let mut ch = json!({
                 "index": i,
                 "message": msg,
                 "logprobs": c.logprobs.as_ref().map(|l| json!({"content": l.iter().map(chat_logprob).collect::<Vec<_>>(), "refusal": null})),
                 "finish_reason": finish_str(c.finish),
-            })
+            });
+            if azure {
+                ch["content_filter_results"] = super::azure::content_filter_results();
+            }
+            ch
         })
         .collect();
     let mut out = json!({
@@ -272,6 +277,9 @@ pub async fn chat_impl(state: AppState, ctx: Ctx, body: Bytes) -> Response {
     });
     if let Some(k) = prompt_logprobs {
         out["prompt_logprobs"] = vllm_prompt_logprobs(&p, k as usize);
+    }
+    if azure {
+        out["prompt_filter_results"] = json!([{"prompt_index": 0, "content_filter_results": super::azure::content_filter_results()}]);
     }
     p.complete(usage, false);
     let mut r = json(out);
@@ -317,7 +325,7 @@ fn vllm_prompt_logprobs(p: &Prepared, k: usize) -> Value {
     Value::Array(out)
 }
 
-fn chat_stream(p: Prepared, id: String, include_usage: bool) -> Response {
+fn chat_stream(p: Prepared, id: String, include_usage: bool, azure: bool) -> Response {
     let mut resp_headers = Response::new(axum::body::Body::empty());
     p.decorate(&mut resp_headers);
     let created = p.created;
@@ -337,6 +345,13 @@ fn chat_stream(p: Prepared, id: String, include_usage: bool) -> Response {
         };
         let mut aborted = false;
         let mut emitted = 0usize;
+        if azure {
+            // Azure sends the prompt filter verdict first, with no choices.
+            let mut c = base(json!([]));
+            c["model"] = json!("");
+            c["prompt_filter_results"] = json!([{"prompt_index": 0, "content_filter_results": super::azure::content_filter_results()}]);
+            yield event(None, &c);
+        }
         for ci in 0..p.choices.len() {
             yield event(None, &base(json!([{"index": ci, "delta": {"role": "assistant", "content": "", "refusal": null}, "logprobs": null, "finish_reason": null}])));
             if let Some(r) = p.choices[ci].refusal.clone() {
@@ -835,7 +850,15 @@ fn model_names(state: &AppState) -> Vec<(String, String)> {
     out
 }
 
+/// Google clients (`x-goog-*` headers) share the `/v1/models` path.
+fn is_google(headers: &HeaderMap) -> bool {
+    headers.contains_key("x-goog-api-key") || headers.contains_key("x-goog-api-client")
+}
+
 pub async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if is_google(&headers) {
+        return super::gemini::list_models(State(state)).await;
+    }
     let names = model_names(&state);
     if headers.contains_key("anthropic-version") {
         let data: Vec<Value> = names
@@ -861,6 +884,9 @@ pub async fn get_model(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
+    if is_google(&headers) {
+        return super::gemini::beta_get(State(state), Path(id)).await;
+    }
     let anthropic = headers.contains_key("anthropic-version");
     match model_names(&state).into_iter().find(|(n, _)| *n == id) {
         Some((n, _)) if anthropic => json(

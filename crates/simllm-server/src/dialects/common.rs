@@ -179,3 +179,17 @@ pub fn openai_content(v: Option<&Value>) -> (String, u32) {
         _ => (String::new(), 0),
     }
 }
+
+/// A field under its camelCase or snake_case name (Google APIs accept both).
+pub fn g<'a>(v: &'a Value, camel: &str, snake: &str) -> Option<&'a Value> {
+    v.get(camel).or_else(|| v.get(snake))
+}
+
+/// Copy the dialect headers of `from` (rate limits, request ids) onto `to`.
+pub fn copy_headers(from: &Response, to: &mut Response) {
+    for (k, v) in from.headers() {
+        if k != "content-type" && k != "content-length" {
+            to.headers_mut().insert(k.clone(), v.clone());
+        }
+    }
+}
