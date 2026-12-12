@@ -20,6 +20,94 @@ pub struct ProviderProfile {
     pub quality: Option<QualityConfig>,
     #[serde(default)]
     pub pricing: Option<PricingConfig>,
+    /// Other model names this profile answers to (listed by `/v1/models`).
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    /// Context window in tokens: input + requested output above it gets a 400.
+    #[serde(default)]
+    pub context_window: Option<u32>,
+    /// Default embedding size for `/v1/embeddings` (1536 when unset).
+    #[serde(default)]
+    pub embedding_dimensions: Option<u32>,
+    /// Prompt-prefix caching (cached tokens in usage).
+    #[serde(default)]
+    pub caching: Option<CachingConfig>,
+    /// Rate-limit headers and optional enforcement.
+    #[serde(default)]
+    pub rate_limits: Option<RateLimitConfig>,
+    /// Reasoning-token accounting.
+    #[serde(default)]
+    pub reasoning: Option<ReasoningConfig>,
+}
+
+/// Prompt-prefix caching: a request whose message prefix was seen before reports
+/// that prefix as cached tokens.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct CachingConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Shortest prefix that counts as cached (OpenAI and Anthropic use 1024).
+    #[serde(default = "default_min_prefix")]
+    pub min_prefix_tokens: u32,
+}
+
+impl Default for CachingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_prefix_tokens: default_min_prefix(),
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_min_prefix() -> u32 {
+    1024
+}
+
+/// Per-profile request and token limits per minute.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RateLimitConfig {
+    #[serde(default = "default_rpm")]
+    pub requests_per_minute: u32,
+    #[serde(default = "default_tpm")]
+    pub tokens_per_minute: u32,
+    /// Reject requests over the limit with a 429 (otherwise only report headers).
+    #[serde(default)]
+    pub enforce: bool,
+}
+
+impl Default for RateLimitConfig {
+    fn default() -> Self {
+        Self {
+            requests_per_minute: default_rpm(),
+            tokens_per_minute: default_tpm(),
+            enforce: false,
+        }
+    }
+}
+
+fn default_rpm() -> u32 {
+    10_000
+}
+
+fn default_tpm() -> u32 {
+    10_000_000
+}
+
+/// Reasoning tokens: reported in usage when the request asks for reasoning
+/// (`reasoning_effort`, `reasoning`, `thinking`, `thinkingConfig`) or `always` is set.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ReasoningConfig {
+    /// Reason on every request, like a reasoning-only model.
+    #[serde(default)]
+    pub always: bool,
+    /// Reasoning length; defaults depend on the requested effort.
+    #[serde(default)]
+    pub tokens: Option<Distribution>,
 }
 
 impl ProviderProfile {
@@ -111,6 +199,43 @@ pub struct HttpErrorsConfig {
     pub rate_limit: Option<ErrorWithDrift>,
     #[serde(rename = "500", default)]
     pub server_error: Option<ErrorWithDrift>,
+    #[serde(rename = "400", default)]
+    pub bad_request: Option<ErrorWithDrift>,
+    #[serde(rename = "401", default)]
+    pub unauthorized: Option<ErrorWithDrift>,
+    #[serde(rename = "403", default)]
+    pub forbidden: Option<ErrorWithDrift>,
+    #[serde(rename = "404", default)]
+    pub not_found: Option<ErrorWithDrift>,
+    #[serde(rename = "502", default)]
+    pub bad_gateway: Option<ErrorWithDrift>,
+    #[serde(rename = "503", default)]
+    pub unavailable: Option<ErrorWithDrift>,
+    #[serde(rename = "504", default)]
+    pub gateway_timeout: Option<ErrorWithDrift>,
+    #[serde(rename = "529", default)]
+    pub overloaded: Option<ErrorWithDrift>,
+}
+
+impl HttpErrorsConfig {
+    /// Every configured status code with its probability settings, in check order.
+    pub fn all(&self) -> Vec<(u16, &ErrorWithDrift)> {
+        [
+            (429, &self.rate_limit),
+            (500, &self.server_error),
+            (400, &self.bad_request),
+            (401, &self.unauthorized),
+            (403, &self.forbidden),
+            (404, &self.not_found),
+            (502, &self.bad_gateway),
+            (503, &self.unavailable),
+            (504, &self.gateway_timeout),
+            (529, &self.overloaded),
+        ]
+        .into_iter()
+        .filter_map(|(code, e)| e.as_ref().map(|e| (code, e)))
+        .collect()
+    }
 }
 
 /// Error probability with optional drift

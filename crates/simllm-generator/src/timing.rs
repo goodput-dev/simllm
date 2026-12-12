@@ -1,19 +1,32 @@
 use rand::{Rng, RngExt};
 use simllm_core::config::{
-    interpolate_drift, interpolate_drift_prob, DriftConfig, ProviderProfile,
+    interpolate_drift, interpolate_drift_prob, DriftConfig, DriftSignal, ProviderProfile,
 };
 
 /// Timing calculator for TTFT and ITL with load-aware drift
 pub struct TimingCalculator<'a> {
     profile: &'a ProviderProfile,
     current_load: f64,
+    queue_depth: f64,
 }
 
 impl<'a> TimingCalculator<'a> {
+    /// Drift input is `current_load` (requests per second) for every signal.
     pub fn new(profile: &'a ProviderProfile, current_load: f64) -> Self {
         Self {
             profile,
             current_load,
+            queue_depth: current_load,
+        }
+    }
+
+    /// Drift reads requests per second for `signal: rps` and in-flight
+    /// requests for `signal: queue_depth`.
+    pub fn with_signals(profile: &'a ProviderProfile, rps: f64, queue_depth: f64) -> Self {
+        Self {
+            profile,
+            current_load: rps,
+            queue_depth,
         }
     }
 
@@ -34,7 +47,13 @@ impl<'a> TimingCalculator<'a> {
     /// Calculate latency drift based on current load
     fn calculate_latency_drift(&self, drift_config: &Option<DriftConfig>) -> f64 {
         match drift_config {
-            Some(config) => interpolate_drift(&config.points, self.current_load),
+            Some(config) => {
+                let x = match config.signal {
+                    DriftSignal::Rps => self.current_load,
+                    DriftSignal::QueueDepth => self.queue_depth,
+                };
+                interpolate_drift(&config.points, x)
+            }
             None => 0.0,
         }
     }
@@ -216,6 +235,7 @@ mod tests {
                         base_prob: 0.001,
                         drift: None,
                     }),
+                    ..Default::default()
                 },
                 timeout: None,
             }),
@@ -228,6 +248,12 @@ mod tests {
                 input_per_1k: 0.01,
                 output_per_1k: 0.03,
             }),
+            aliases: Vec::new(),
+            context_window: None,
+            embedding_dimensions: None,
+            caching: None,
+            rate_limits: None,
+            reasoning: None,
         }
     }
 

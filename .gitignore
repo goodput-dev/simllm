@@ -44,3 +44,7 @@ traffic_results*.json
 .DS_Store
 Thumbs.db
 /dist/
+
+# Python
+__pycache__/
+.pytest_cache/

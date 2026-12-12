@@ -125,6 +125,12 @@ mod tests {
             errors: None,
             quality: None,
             pricing: None,
+            aliases: Vec::new(),
+            context_window: None,
+            embedding_dimensions: None,
+            caching: None,
+            rate_limits: None,
+            reasoning: None,
         };
 
         let cache = ConfigCache::new("abc123".to_string(), vec![profile], vec![]);

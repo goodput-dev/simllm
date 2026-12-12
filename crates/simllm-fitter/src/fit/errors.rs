@@ -68,6 +68,7 @@ impl ErrorRates {
                 } else {
                     None
                 },
+                ..Default::default()
             },
             timeout: None,
         })

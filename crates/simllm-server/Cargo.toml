@@ -43,6 +43,12 @@ metrics-exporter-prometheus = { workspace = true }
 rand = { workspace = true }
 rand_chacha = { workspace = true }
 mimalloc = { workspace = true }
+base64 = { workspace = true }
+crc32fast = { workspace = true }
+flate2 = { workspace = true }
+chrono = { workspace = true }
+bytes = "1"
+regex = "1"
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }

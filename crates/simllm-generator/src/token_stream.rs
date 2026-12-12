@@ -326,6 +326,12 @@ mod tests {
                 input_per_1k: 0.01,
                 output_per_1k: 0.03,
             }),
+            aliases: Vec::new(),
+            context_window: None,
+            embedding_dimensions: None,
+            caching: None,
+            rate_limits: None,
+            reasoning: None,
         }
     }
 

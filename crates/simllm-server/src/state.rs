@@ -7,6 +7,7 @@ use simllm_core::config::{BotConfig, BotSelector, Config, ProviderProfile};
 use simllm_generator::SeedDispenser;
 use simllm_store::Store;
 
+use crate::engine::state::Extras;
 use crate::middleware::load_tracker::LoadTracker;
 
 /// Shared application state
@@ -28,6 +29,8 @@ pub struct AppState {
     pub seed_dispenser: Arc<SeedDispenser>,
     /// Prometheus metrics handle (if enabled)
     pub prometheus_handle: Option<Arc<PrometheusHandle>>,
+    /// Engine state: counters, caches, fixtures, stored files/batches/responses
+    pub extras: Arc<Extras>,
 }
 
 impl AppState {
@@ -53,7 +56,49 @@ impl AppState {
             store: Arc::new(store),
             seed_dispenser: Arc::new(SeedDispenser::new(seed)),
             prometheus_handle: prometheus_handle.map(Arc::new),
+            extras: Arc::new(Extras::default()),
         }
+    }
+
+    /// Replace the engine extras (fixtures, trace sink) after construction.
+    pub fn with_extras(mut self, extras: Extras) -> Self {
+        self.extras = Arc::new(extras);
+        self
+    }
+
+    /// The profile serving `model`: by name, then alias, then (unless
+    /// `server.strict_models`) the first profile.
+    pub fn resolve_profile(&self, model: &str) -> Option<ProviderProfile> {
+        let profiles = self.profiles.load();
+        profiles
+            .iter()
+            .find(|p| p.name == model)
+            .or_else(|| {
+                profiles
+                    .iter()
+                    .find(|p| p.aliases.iter().any(|a| a == model))
+            })
+            .or_else(|| {
+                // Provider-style ids such as "models/x", "publishers/.../models/x"
+                // or Bedrock ARNs end with the model name.
+                let tail = model.rsplit('/').next().unwrap_or(model);
+                profiles
+                    .iter()
+                    .find(|p| p.name == tail || p.aliases.iter().any(|a| a == tail))
+            })
+            .or_else(|| {
+                if self.config.server.strict_models {
+                    None
+                } else {
+                    profiles.first()
+                }
+            })
+            .cloned()
+    }
+
+    /// Select a bot with a request's own RNG (deterministic per seed)
+    pub fn select_bot_with<R: rand::Rng>(&self, rng: &mut R) -> BotConfig {
+        self.bot_selector.read().select(rng).clone()
     }
 
     /// Get a profile by name
