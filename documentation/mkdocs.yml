@@ -76,6 +76,8 @@ nav:
   - Guides:
     - guides/index.md
     - Trace to Profile: guides/trace-to-profile.md
+    - Fixtures: guides/fixtures.md
+    - Record and Replay: guides/record-replay.md
   - Configuration:
     - configuration/index.md
     - Server: configuration/server.md
@@ -94,6 +96,7 @@ nav:
     - trust/index.md
   - API Reference:
     - api/index.md
+    - Providers and Endpoints: api/providers.md
     - OpenAI Compatible: api/openai-compatible.md
     - Health Checks: api/health.md
     - Metrics: api/metrics.md

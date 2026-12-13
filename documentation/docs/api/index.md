@@ -1,6 +1,6 @@
 # API Reference
 
-SimLLM provides an OpenAI-compatible API plus additional endpoints for health checks, metrics, and test artifacts.
+SimLLM serves the APIs of OpenAI, Anthropic, Gemini and Vertex AI, AWS Bedrock, Cohere, Azure OpenAI and Ollama in each provider's own wire format, plus endpoints for health checks, metrics and test artifacts. The [provider and endpoint support table](providers.md) lists every route.
 
 ## Base URL
 
@@ -15,7 +15,16 @@ http://localhost:8080
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/v1/chat/completions` | Chat completions (streaming and non-streaming) |
+| `POST` | `/v1/completions` | Legacy completions, with `echo` and prompt logprobs |
+| `POST` | `/v1/responses` | Responses API (streaming and non-streaming) |
+| `POST` | `/v1/embeddings` | Embeddings |
+| `POST` | `/v1/images/generations` | Images (also `/edits`, `/variations`) |
+| `POST` | `/v1/audio/speech` | Speech (also `/transcriptions`, `/translations`) |
+| `POST` | `/v1/moderations` | Moderations |
+| | `/v1/files`, `/v1/batches` | Files and batches |
 | `GET` | `/v1/models` | List available models |
+
+Other providers' routes are listed in the [support table](providers.md).
 
 ### Health & Readiness
 

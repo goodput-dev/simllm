@@ -3,10 +3,10 @@
 SimLLM is configured almost entirely through its [YAML config](config-schema.md) and
 [CLI flags](cli.md). Only a small number of environment variables are honored.
 
-!!! note "Only three `SIMLLM_*` variables"
-    `simllm serve` reads `SIMLLM_CONFIG`, `SIMLLM_LISTEN` and `SIMLLM_STORAGE` as
-    fallbacks for `--config`, `--listen` and `--storage` (a flag wins over the
-    variable). There is no `SIMLLM_SEED`: the seed lives in the config file. The
+!!! note "`SIMLLM_*` variables mirror flags"
+    `simllm serve` reads `SIMLLM_CONFIG`, `SIMLLM_LISTEN`, `SIMLLM_STORAGE`,
+    `SIMLLM_FIXTURES`, `SIMLLM_REPLAY` and `SIMLLM_OTLP_GENAI_ENDPOINT` as fallbacks
+    for the matching flags (a flag wins over the variable). There is no `SIMLLM_SEED`: the seed lives in the config file. The
     OpenTelemetry endpoint and service name come from the config file and a fixed
     service name; `OTEL_*` environment variables are not consulted.
 
@@ -20,6 +20,9 @@ SimLLM is configured almost entirely through its [YAML config](config-schema.md)
 | `SIMLLM_CONFIG` | `simllm serve` | Config file path (`--config` fallback; default `simllm.yaml`) |
 | `SIMLLM_LISTEN` | `simllm serve` | Listen address (`--listen` fallback; overrides `server.listen`) |
 | `SIMLLM_STORAGE` | `simllm serve` | Storage path (`--storage` fallback; overrides `storage.path`) |
+| `SIMLLM_FIXTURES` | `simllm serve` | Fixtures file (`--fixtures` fallback; overrides `server.fixtures`) |
+| `SIMLLM_REPLAY` | `simllm serve` | Recording to replay (`--replay` fallback; overrides `server.replay`) |
+| `SIMLLM_OTLP_GENAI_ENDPOINT` | `simllm serve` | OTLP/HTTP collector for GenAI spans (`--otlp-genai-endpoint` fallback) |
 | `SIMLLM_IMAGE` | `simllm bench` | Container image for the simllm service (default `ghcr.io/goodput-dev/simllm:latest`) |
 | `LLM_API_KEY` | `simllm proxy` | Upstream API key (clap `--api-key` fallback) |
 

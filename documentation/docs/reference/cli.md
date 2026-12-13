@@ -33,6 +33,9 @@ simllm [OPTIONS]  # 'serve' is the default command
 | `--config` | `-c` | Path to configuration file | `simllm.yaml` |
 | `--listen` | `-l` | Override server listen address | From config |
 | `--storage` | | Override storage path | From config |
+| `--fixtures` | | Scripted-responses YAML (env `SIMLLM_FIXTURES`; overrides `server.fixtures`) | |
+| `--replay` | | Recorded exchanges to replay (env `SIMLLM_REPLAY`; overrides `server.replay`) | |
+| `--otlp-genai-endpoint` | | Export OTLP GenAI spans here (env `SIMLLM_OTLP_GENAI_ENDPOINT`) | |
 | `--help` | `-h` | Print help | |
 
 ### Examples
@@ -228,7 +231,9 @@ simllm fit -i traces.csv -o fitted.yaml --min-samples 100
 ## simllm proxy
 
 Run a capture proxy in front of a real upstream LLM API to record traces for later fitting.
-Captures both OpenAI (`/v1/chat/completions`) and Anthropic (`/v1/messages`) traffic.
+Every path is forwarded with its method, query, headers and body, and response bodies are
+streamed back unchanged (SSE, NDJSON and binary). Timing traces are kept for model calls
+(OpenAI, Anthropic, Gemini, Bedrock, Cohere and Ollama paths).
 
 ```bash
 simllm proxy [OPTIONS]
@@ -241,7 +246,8 @@ simllm proxy [OPTIONS]
 | `--upstream` | | Upstream LLM API URL | _(required)_ |
 | `--listen` | | Address to listen on | `0.0.0.0:8080` |
 | `--output` | `-o` | Output file for captured traces (JSON) | memory only |
-| `--api-key` | | API key passed to upstream (env: `LLM_API_KEY`) | |
+| `--api-key` | | API key passed to upstream when the client sends none (env: `LLM_API_KEY`) | |
+| `--record` | | Append every exchange to this JSON Lines file, for `simllm serve --replay` | |
 | `--help` | `-h` | Print help | |
 
 When `--output` is omitted, traces are kept in memory and retrievable via `GET /proxy/traces`.
@@ -250,8 +256,7 @@ When `--output` is omitted, traces are kept in memory and retrievable via `GET /
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/v1/chat/completions` | Proxied OpenAI chat |
-| `POST` | `/v1/messages` | Proxied Anthropic messages |
+| any | `/*` | Forwarded to the upstream |
 | `GET` | `/proxy/traces` | Retrieve captured traces |
 | `POST` | `/proxy/flush` | Flush traces to the output file |
 
@@ -261,6 +266,10 @@ When `--output` is omitted, traces are kept in memory and retrievable via `GET /
 # Capture to a file
 export LLM_API_KEY=sk-...
 simllm proxy --upstream https://api.openai.com --output traces.json
+
+# Record whole exchanges, then replay them offline
+simllm proxy --upstream https://api.openai.com --record session.jsonl
+simllm serve --config simllm.yaml --replay session.jsonl
 
 # Capture in memory and pull traces via the API
 simllm proxy --upstream https://api.openai.com --listen 0.0.0.0:8080

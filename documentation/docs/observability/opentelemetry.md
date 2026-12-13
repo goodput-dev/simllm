@@ -6,6 +6,24 @@ Distributed tracing with OpenTelemetry.
 
 SimLLM exports traces via OpenTelemetry Protocol (OTLP) to help you understand request flow, latencies, and errors across your LLM infrastructure.
 
+## GenAI traces
+
+`observability.genai_traces` (or `--otlp-genai-endpoint`) exports one span per
+simulated model call, carrying the OpenTelemetry GenAI semantic-convention attributes
+(`gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`,
+`gen_ai.usage.*`, `gen_ai.response.finish_reasons`, `error.type`), as OTLP/HTTP JSON to
+`<endpoint>/v1/traces`. Use it to fill LMStore or any OTLP backend with realistic LLM
+traces:
+
+```yaml
+observability:
+  genai_traces:
+    endpoint: http://localhost:4318
+```
+
+The rest of this page covers `observability.otel`, which exports simllm's own internal
+spans over gRPC.
+
 ## Configuration
 
 ### Enable OpenTelemetry
