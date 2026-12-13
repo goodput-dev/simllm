@@ -78,7 +78,7 @@ Everything simllm serves is also on `GET /metrics` in Prometheus format, labelle
 
 | Area | What you get |
 |---|---|
-| **APIs** | OpenAI chat, completions, responses, embeddings, images, audio, moderations, files, batches and models; Anthropic messages; Gemini and Vertex AI; Bedrock Converse and InvokeModel with event-stream framing; Cohere chat, embed and rerank; Azure OpenAI deployment routes; Ollama. See the [endpoint and dialect support table](docs/endpoints.md) |
+| **APIs** | OpenAI chat, completions, responses, embeddings, images, audio, moderations, files, batches and models; Anthropic messages; Gemini and Vertex AI, native and through their OpenAI-compatible endpoints; Bedrock Converse and InvokeModel with event-stream framing; Cohere chat, embed and rerank; Azure OpenAI deployment routes; Ollama. See the [endpoint and dialect support table](docs/endpoints.md) |
 | **Correctness** | Tool calls (streamed and not), logprobs including prompt logprobs with `echo`, usage with cached and reasoning tokens, `stream_options.include_usage`, JSON-schema output, provider-specific error bodies and rate-limit headers. Every dialect is tested in CI with its official SDK |
 | **Latency** | Per-profile TTFT and inter-token latency distributions (lognormal, gamma, positive normal, negative binomial, beta), with load-aware drift: latency rises as RPS rises |
 | **Failure injection** | Per-profile probabilities for HTTP 400/401/403/404/429/500/502/503/504/529, timeouts, mid-stream aborts and refusals; enforced rate limits and context windows; `x-simllm-fault` forces one per request |
