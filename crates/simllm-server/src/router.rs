@@ -51,9 +51,27 @@ fn openai_v1() -> Router<AppState> {
         )
 }
 
+/// Google's OpenAI-compatible layers: the Gemini API at `/v1beta/openai` and
+/// Vertex AI at `.../locations/{l}/endpoints/openapi`. Same handlers and wire
+/// format as `/v1`.
+fn google_openai_compat() -> Router<AppState> {
+    Router::new()
+        .route("/chat/completions", post(openai::chat_completions))
+        .route("/embeddings", post(openai::embeddings))
+        .route("/images/generations", post(media::image_generations))
+        .route("/models", get(openai::list_models))
+        .route("/models/:id", get(openai::get_model))
+}
+
+const VERTEX_OPENAPI: &str = "/projects/:project/locations/:location/endpoints/openapi";
+
 pub fn app(state: AppState) -> Router {
     Router::new()
         .nest("/v1", openai_v1())
+        // Google OpenAI-compatible endpoints (Gemini API, Vertex AI v1 and v1beta1)
+        .nest("/v1beta/openai", google_openai_compat())
+        .nest(&format!("/v1{VERTEX_OPENAPI}"), google_openai_compat())
+        .nest(&format!("/v1beta1{VERTEX_OPENAPI}"), google_openai_compat())
         // Anthropic
         .route("/v1/messages", post(anthropic::messages))
         .route(
