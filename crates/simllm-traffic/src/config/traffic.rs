@@ -123,6 +123,9 @@ pub enum GatewayType {
     #[serde(rename = "litellm")]
     #[default]
     LiteLLM,
+    /// ultrallm, Goodput's OpenAI-compatible gateway
+    #[serde(rename = "ultrallm")]
+    UltraLLM,
     /// Direct connection to SimLLM
     Direct,
     /// Custom gateway (user-provided URL)

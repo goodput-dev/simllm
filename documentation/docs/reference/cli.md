@@ -68,7 +68,7 @@ simllm bench [OPTIONS]
 
 | Option | Short | Description | Default |
 |--------|-------|-------------|---------|
-| `--gateway` | | Gateway to test (`litellm`, `portkey`) | `litellm` |
+| `--gateway` | | Gateway to test (`litellm`, `portkey`, `ultrallm`) | `litellm` |
 | `--duration` | `-d` | Test duration (e.g., "30s", "5m", "1h") | `60s` |
 | `--concurrency` | `-c` | Number of concurrent connections | `10` |
 | `--rps-limit` | | Maximum requests per second (0 = unlimited) | `0` |
@@ -76,6 +76,8 @@ simllm bench [OPTIONS]
 | `--demo-profile` | | Use built-in demo profile | |
 | `--config` | `-f` | Custom SimLLM config file | |
 | `--model` | `-m` | Model name to use in requests | `gpt-4` |
+| `--simllm-port` | | Host port for the SimLLM container | `8080` |
+| `--gateway-port` | | Host port for the gateway container | `4000` LiteLLM and ultrallm, `8787` Portkey |
 | `--project-name` | | Docker Compose project name | `simllm-bench` |
 | `--keep-alive` | | Keep containers running after test | `false` |
 | `--pull` | | Pull latest images before running | `false` |
@@ -83,6 +85,20 @@ simllm bench [OPTIONS]
 | `--export-json` | | Export results to JSON file | |
 | `--verbose` | `-v` | Verbose logging | `false` |
 | `--help` | `-h` | Print help | |
+
+### Gateways
+
+| Gateway | How the bench routes to SimLLM | Health check |
+|---------|--------------------------------|--------------|
+| `litellm` | Generated `model_list` with `api_base: http://simllm:8080/v1`; requests carry LiteLLM's master key | `/health/liveliness` |
+| `portkey` | Every request carries `x-portkey-provider: openai` and `x-portkey-custom-host: http://simllm:8080/v1`; the container gets `TRUSTED_CUSTOM_HOSTS=simllm` | `/` |
+| `ultrallm` | Generated `model_list` like LiteLLM's; a random `MASTER_KEY` and `JWT_SECRET` per run, requests carry `Authorization: Bearer <MASTER_KEY>` | `/health` |
+
+Images can be overridden with `SIMLLM_IMAGE`, `LITELLM_IMAGE`, `PORTKEY_IMAGE`
+and `ULTRALLM_IMAGE` (defaults: `ghcr.io/goodput-dev/simllm:latest`,
+`ghcr.io/berriai/litellm:main-latest`, `portkeyai/gateway:latest`,
+`ghcr.io/goodput-dev/ultrallm:latest`), for example to bench a locally built
+gateway.
 
 ### Demo Profiles
 
@@ -104,6 +120,9 @@ simllm bench --gateway litellm --duration 60s --concurrency 10
 
 # Use Portkey with demo profile
 simllm bench --gateway portkey --demo-profile gpt4-like --duration 5m
+
+# ultrallm, using a locally built image
+ULTRALLM_IMAGE=ultrallm:local simllm bench --gateway ultrallm --duration 2m
 
 # Custom config from production traces
 simllm bench --gateway litellm -f my-profile.yaml --concurrency 50
@@ -133,7 +152,14 @@ When running in TUI mode (default):
 
 ### Output
 
-The benchmark displays real-time metrics:
+The benchmark displays real-time metrics. Besides the client-side panels, a
+**simllm (server side)** panel shows what SimLLM itself reports, polled once a
+second from `GET /artifacts/load` (active requests, queue depth, RPS),
+`GET /artifacts/summary` (`total_requests`, `uptime_secs`), `GET /metrics`
+(injected errors by status code, stream aborts, tokens, mean TTFT and latency)
+and `GET /health`. Comparing it with the client side shows what the gateway
+added: retries, fallbacks, its own errors and latency. A final server-side
+snapshot is printed with the summary and exported under `server`.
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
@@ -188,9 +214,20 @@ The benchmark displays real-time metrics:
     "HTTP 500": 12,
     "HTTP 503": 4
   },
-  "rps_samples": [138, 142, 145, 139, ...]
+  "rps_samples": [138, 142, 145, 139, ...],
+  "server": {
+    "reachable": true,
+    "total_requests": 8540,
+    "active_requests": 0,
+    "failed_requests": 64,
+    "errors_by_code": { "429": 50, "500": 10, "503": 4 },
+    "uptime_secs": 312,
+    ...
+  }
 }
 ```
+
+`server` is omitted when SimLLM could not be reached at the end of the run.
 
 ---
 

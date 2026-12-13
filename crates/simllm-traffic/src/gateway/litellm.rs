@@ -10,16 +10,30 @@ use super::{
     StreamChunk, TokenUsage,
 };
 
-/// LiteLLM gateway implementation
+/// LiteLLM gateway implementation (also the base of other OpenAI-compatible
+/// gateways that take a bearer key, such as ultrallm)
 pub struct LiteLLMGateway {
     client: Client,
     base_url: String,
     api_key: Option<String>,
+    kind: &'static str,
+    health_path: &'static str,
 }
 
 impl LiteLLMGateway {
     /// Create a new LiteLLM gateway
     pub fn new(base_url: impl Into<String>, api_key: Option<String>) -> Self {
+        Self::openai_compatible(base_url, api_key, "litellm", "/health/liveliness")
+    }
+
+    /// An OpenAI-compatible gateway with bearer auth, identified as `kind`
+    /// and health-checked at `health_path`.
+    pub(crate) fn openai_compatible(
+        base_url: impl Into<String>,
+        api_key: Option<String>,
+        kind: &'static str,
+        health_path: &'static str,
+    ) -> Self {
         let client = Client::builder()
             .timeout(Duration::from_secs(120))
             .build()
@@ -29,6 +43,8 @@ impl LiteLLMGateway {
             client,
             base_url: base_url.into(),
             api_key,
+            kind,
+            health_path,
         }
     }
 
@@ -168,7 +184,7 @@ impl Gateway for LiteLLMGateway {
 
     async fn health_check(&self) -> Result<HealthStatus, GatewayError> {
         let start = Instant::now();
-        let url = format!("{}/health/liveliness", self.base_url);
+        let url = format!("{}{}", self.base_url, self.health_path);
 
         let response = self
             .client
@@ -238,7 +254,7 @@ impl Gateway for LiteLLMGateway {
     }
 
     fn gateway_type(&self) -> &str {
-        "litellm"
+        self.kind
     }
 
     fn url(&self) -> &str {

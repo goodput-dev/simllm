@@ -67,8 +67,9 @@ simllm-traffic --config traffic.yaml --seed 42 --export-json results.json
 seed: 42
 
 gateway:
-  gateway_type: litellm
+  gateway_type: litellm          # or ultrallm, direct, custom
   url: "http://localhost:4000"
+  # api_key: sk-...              # sent as a Bearer token (litellm, ultrallm)
 
 personas:
   - name: developer

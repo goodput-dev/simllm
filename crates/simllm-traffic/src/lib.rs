@@ -43,7 +43,7 @@ mod cli;
 // Re-export main types for convenience
 pub use config::{GatewayConfig, GatewayType, MonitoringConfig, TrafficConfig};
 pub use engine::{LoadControl, TrafficCoordinator, TrafficWorker, WorkerContext};
-pub use gateway::{DirectGateway, Gateway, GatewayError, LiteLLMGateway};
+pub use gateway::{DirectGateway, Gateway, GatewayError, LiteLLMGateway, UltraLLMGateway};
 pub use monitor::{GatewayResponseMetrics, MetricsCollector, ProcessMetrics, ProcessMonitor};
 pub use orchestrator::{LocalOrchestrator, OrchestratorError};
 pub use prompt::{PromptCategory, PromptRegistry, PromptTemplate, ResolvedPrompt};

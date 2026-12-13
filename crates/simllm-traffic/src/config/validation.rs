@@ -60,6 +60,14 @@ impl super::GatewayConfig {
                     ));
                 }
             }
+            GatewayType::UltraLLM => {
+                if self.url.is_none() {
+                    return Err(ConfigError::ValidationError(
+                        "ultrallm gateway requires 'url' to be set (auto_start only runs LiteLLM)"
+                            .to_string(),
+                    ));
+                }
+            }
             GatewayType::LiteLLM | GatewayType::Direct => {
                 // Either URL or auto_start should be provided
                 if self.url.is_none() && self.auto_start.is_none() {

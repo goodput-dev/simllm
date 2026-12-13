@@ -37,10 +37,15 @@ SimLLM ships layered Docker Compose templates under
 |----------|---------------|
 | `compose-base.yaml` | — (SimLLM only) |
 | `compose-litellm.yaml` | `ghcr.io/berriai/litellm:main-latest` |
-| `compose-portkey.yaml` | `portkeyai/gateway:latest` |
+| `compose-portkey.yaml` | `portkeyai/gateway:latest` (override with `PORTKEY_IMAGE`) |
+| `compose-ultrallm.yaml` | `ghcr.io/goodput-dev/ultrallm:latest` (override with `ULTRALLM_IMAGE`) |
 
 Each gateway overlay declares `depends_on: simllm: condition: service_healthy`,
 so the gateway starts only once SimLLM passes its `/health` check.
+
+`simllm bench --gateway litellm|portkey|ultrallm` generates an equivalent
+stack itself (see [the bench command](../reference/cli.md#simllm-bench)); the
+templates are for running the same stack by hand.
 
 ## LiteLLM
 
@@ -161,23 +166,75 @@ SIMLLM_CONFIG=$(pwd)/simllm.example.yaml \
     up
 ```
 
-Point a Portkey client at SimLLM as an OpenAI-compatible custom host:
+The open-source Portkey gateway has no routing config file: each request says
+where to go with headers. To send a request to SimLLM, set the provider to
+`openai` and the custom host to SimLLM's OpenAI base URL **as the gateway
+container sees it**, including `/v1`:
+
+```bash
+curl http://localhost:8787/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "x-portkey-provider: openai" \
+  -H "x-portkey-custom-host: http://simllm:8080/v1" \
+  -H "Authorization: Bearer sk-simllm-fake-key" \
+  -d '{"model": "gpt-4", "messages": [{"role": "user", "content": "Hi"}]}'
+```
+
+Without `x-portkey-provider` (or an `x-portkey-config`), the gateway answers
+every request with
+`Either x-portkey-config or x-portkey-provider header is required`.
+The `Authorization` value is passed on to SimLLM, which ignores it.
+
+Newer Portkey gateway versions refuse custom hosts on private networks unless
+they are listed in the comma-separated `TRUSTED_CUSTOM_HOSTS` environment
+variable; the overlay sets `TRUSTED_CUSTOM_HOSTS=simllm`. If you run SimLLM
+somewhere else, add that host name.
+
+With the Portkey SDK, the same routing is:
 
 ```javascript
 import Portkey from 'portkey-ai';
 
 const portkey = new Portkey({
+  baseURL: "http://localhost:8787/v1",      // the gateway
   provider: "openai",
-  customHost: "http://localhost:8080/v1",   // SimLLM
-  apiKey: "anything"
+  customHost: "http://simllm:8080/v1",      // SimLLM, as the gateway sees it
+  apiKey: "sk-simllm-fake-key"
 });
 ```
 
-## UltraLLM and Other OpenAI-Compatible Gateways
+## UltraLLM
+
+[UltraLLM](https://github.com/goodput-dev/ultrallm) is an OpenAI-compatible
+gateway that reads a LiteLLM-style `model_list`. SimLLM bundles a config at
+[`docker/configs/ultrallm_config.yaml`](https://github.com/goodput-dev/simllm/blob/main/docker/configs/ultrallm_config.yaml)
+that routes the bench models to SimLLM, and an overlay that serves the gateway
+on port 4000:
+
+```bash
+export MASTER_KEY="sk-$(openssl rand -hex 32)" JWT_SECRET="$(openssl rand -hex 32)"
+SIMLLM_CONFIG=$(pwd)/simllm.example.yaml \
+ULTRALLM_CONFIG=$(pwd)/docker/configs/ultrallm_config.yaml \
+  docker compose \
+    -f docker/templates/compose-base.yaml \
+    -f docker/templates/compose-ultrallm.yaml \
+    up
+```
+
+UltraLLM refuses to start with weak secrets: `MASTER_KEY` and `JWT_SECRET`
+must each be at least 32 characters and must not contain placeholder words
+such as `dev`, `test`, `change` or `secret`. Clients send
+`Authorization: Bearer $MASTER_KEY`; the health route is `GET /health`.
+`simllm bench --gateway ultrallm` generates fresh random secrets for each run.
+
+To drive an UltraLLM you already run with `simllm-traffic`, use
+`gateway_type: ultrallm` (see [Load Testing](load-testing.md)).
+
+## Other OpenAI-Compatible Gateways
 
 Any gateway that lets you set a provider `base_url` (or `api_base`) works the
-same way. For [UltraLLM](https://github.com/goodput-dev/ultrallm), which uses a
-LiteLLM-compatible `model_list`, point a model's `api_base` at SimLLM:
+same way. For a gateway with a LiteLLM-compatible `model_list`, point a
+model's `api_base` at SimLLM:
 
 ```yaml
 model_list:
@@ -188,7 +245,7 @@ model_list:
       api_key: sk-simllm-fake-key
 ```
 
-This lets you exercise UltraLLM's routing, fallbacks, cost tracking, and budget
+This lets you exercise a gateway's routing, fallbacks, cost tracking, and budget
 enforcement against SimLLM's synthetic latency/error/cost behavior — no real
 provider spend, and no unverified dependency in your test path.
 
