@@ -3053,7 +3053,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "simllm-bench"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3079,7 +3079,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "rand 0.10.1",
@@ -3093,7 +3093,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-fitter"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3108,7 +3108,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-generator"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-stream",
  "futures-util",
@@ -3123,7 +3123,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-ipc"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bincode",
  "futures-util",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-proxy"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3161,7 +3161,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-server"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3204,7 +3204,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-store"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bincode",
  "parking_lot 0.12.5",
@@ -3217,7 +3217,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-telemetry"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "metrics",
@@ -3236,7 +3236,7 @@ dependencies = [
 
 [[package]]
 name = "simllm-traffic"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "async-stream",
