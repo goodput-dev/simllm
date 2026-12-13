@@ -733,6 +733,16 @@ impl Prepared {
             })
             .collect();
         self.adm.tracker.finish_reasons = finish;
+        // Streamed responses: the measured mean gap between generated units
+        // (non-streamed ones set it in wait_generation).
+        if self.adm.tracker.itl_ms == 0.0 && self.spec.stream {
+            let units = usage.output + usage.reasoning;
+            if units > 1 {
+                let gen_ms = self.adm.tracker.start.elapsed().as_secs_f64() * 1000.0
+                    - self.adm.tracker.ttft_ms;
+                self.adm.tracker.itl_ms = (gen_ms / (units - 1) as f64).max(0.0);
+            }
+        }
         self.adm.tracker.complete(usage, aborted);
     }
 
