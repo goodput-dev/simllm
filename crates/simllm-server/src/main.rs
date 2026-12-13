@@ -1,19 +1,14 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use axum::{
-    routing::{get, post},
-    Router,
-};
 use clap::{Parser, Subcommand};
-use tower_http::trace::TraceLayer;
 use tracing::info;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use simllm_core::config::load_config;
-use simllm_server::{routes, state::AppState};
+use simllm_server::state::AppState;
 use simllm_store::Store;
 
 #[derive(Parser, Debug)]
@@ -50,6 +45,10 @@ struct ServeArgs {
     /// Override storage path
     #[arg(long, env = "SIMLLM_STORAGE")]
     storage: Option<String>,
+
+    /// Scripted-response fixtures file (overrides server.fixtures)
+    #[arg(long, env = "SIMLLM_FIXTURES")]
+    fixtures: Option<String>,
 }
 
 #[derive(Parser, Debug)]
@@ -125,27 +124,16 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
     // Build application state with prometheus handle
     let state = AppState::new(config.clone(), store, telemetry_handles.prometheus);
 
-    // Build router
-    let app = Router::new()
-        // OpenAI-compatible endpoints
-        .route("/v1/chat/completions", post(routes::chat_completions))
-        .route("/v1/models", get(routes::list_models))
-        // Anthropic-compatible endpoints
-        .route("/v1/messages", post(routes::messages))
-        // Health endpoints
-        .route("/health", get(routes::health_check))
-        .route("/ready", get(routes::readiness_check))
-        // Metrics endpoint
-        .route("/metrics", get(routes::metrics))
-        // Artifact endpoints for test summaries
-        .route("/artifacts/summary", get(routes::artifacts_summary))
-        .route("/artifacts/load", get(routes::artifacts_load))
-        .route("/artifacts/models", get(routes::artifacts_models))
-        .route("/artifacts/bots", get(routes::artifacts_bots))
-        .route("/artifacts/config", get(routes::artifacts_config))
-        // Layers
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
+    // Engine extras: fixtures (scripted responses)
+    let mut fixtures = simllm_server::engine::fixtures::Fixtures::default();
+    if let Some(path) = args.fixtures.as_ref().or(config.server.fixtures.as_ref()) {
+        fixtures = simllm_server::engine::fixtures::Fixtures::load(std::path::Path::new(path))
+            .map_err(|e| anyhow::anyhow!("failed to load fixtures from {path}: {e}"))?;
+        info!("Loaded {} fixtures from {}", fixtures.len(), path);
+    }
+    let state = state.with_extras(simllm_server::engine::state::Extras::new(fixtures, None));
+
+    let app = simllm_server::app(state);
 
     // Determine listen address
     let listen_addr = args.listen.as_deref().unwrap_or(&config.server.listen);
@@ -155,16 +143,11 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     info!("SimLLM server listening on {}", addr);
     info!("Endpoints:");
-    info!("  POST /v1/chat/completions  - OpenAI-compatible chat completions");
-    info!("  POST /v1/messages          - Anthropic-compatible messages");
-    info!("  GET  /v1/models            - List available models");
-    info!("  GET  /health               - Health check");
-    info!("  GET  /metrics              - Prometheus metrics");
-    info!("  GET  /artifacts/summary    - Test summary JSON");
-    info!("  GET  /artifacts/load       - Current load stats");
-    info!("  GET  /artifacts/models     - Configured models");
-    info!("  GET  /artifacts/bots       - Configured bots");
-    info!("  GET  /artifacts/config     - Configuration summary");
+    info!("  OpenAI     /v1/chat/completions /v1/completions /v1/responses /v1/embeddings");
+    info!("             /v1/images/* /v1/audio/* /v1/moderations /v1/files /v1/batches /v1/models");
+    info!("  Anthropic  /v1/messages /v1/messages/count_tokens");
+    info!("  Rerank     /v1/rerank /v2/rerank");
+    info!("  Ops        /health /ready /metrics /artifacts/*");
 
     axum::serve(listener, app).await?;
 

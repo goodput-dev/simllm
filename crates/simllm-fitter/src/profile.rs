@@ -89,6 +89,12 @@ impl ProfileFitter {
             errors: errors_config,
             quality: None,
             pricing: None,
+            aliases: Vec::new(),
+            context_window: None,
+            embedding_dimensions: None,
+            caching: None,
+            rate_limits: None,
+            reasoning: None,
         })
     }
 

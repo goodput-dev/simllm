@@ -41,3 +41,18 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
+
+  conformance:
+    name: SDK conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p simllm-server --bin simllm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Official provider SDKs (pinned) pointed at a local simllm: see conformance/.
+      - run: pip install -r conformance/requirements.txt
+      - run: python -m pytest conformance -v

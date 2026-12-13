@@ -1,0 +1,68 @@
+# Config for the SDK conformance suite: fast, seeded, error-free unless asked.
+server:
+  listen: 127.0.0.1:0
+  seed: 1234
+
+profiles:
+  - name: fast
+    protocol: openai
+    aliases: [gpt-4o-mini, gpt-4o, text-embedding-3-small, whisper-1, tts-1, dall-e-3, gpt-image-1,
+              omni-moderation-latest, claude-sonnet-4-5, gemini-2.5-flash, rerank-v3.5,
+              command-r-plus, embed-english-v3.0, llama3.2, "anthropic.claude-3-5-sonnet-20241022-v2:0",
+              "amazon.nova-lite-v1:0", "meta.llama3-8b-instruct-v1:0", "amazon.titan-embed-text-v2:0",
+              "cohere.embed-english-v3", gpt-35-turbo-instruct]
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 2, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 0.2, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: normal_pos, mean: 30, jitter_pct: 0 }
+    caching: { min_prefix_tokens: 0 }
+    pricing: { input_per_1k: 0.001, output_per_1k: 0.002 }
+
+  - name: thinker
+    protocol: openai
+    aliases: [o4-mini, claude-opus-4-1]
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 2, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 0.1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: normal_pos, mean: 20, jitter_pct: 0 }
+    reasoning:
+      always: true
+      tokens: { dist: normal_pos, mean: 40, jitter_pct: 0 }
+
+  - name: always-429
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 0.1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: normal_pos, mean: 10, jitter_pct: 0 }
+    errors:
+      http:
+        429: { base_prob: 1.0 }
+
+  - name: aborts
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 0.1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: normal_pos, mean: 40, jitter_pct: 0 }
+    streaming:
+      abort_midstream: { probability: 1.0 }
+
+  - name: limited
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 0.1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+    context_window: 64
+    rate_limits: { requests_per_minute: 2, tokens_per_minute: 100000, enforce: true }
+
+bots:
+  - name: test
+    weight: 1.0
+    prompt_set: general

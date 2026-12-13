@@ -2,12 +2,12 @@
 //! than `max_tokens` / `max_completion_tokens` allow, on any path, and must say
 //! when it stopped because of the limit.
 
-use axum::{body::Body, http::Request, routing::post, Router};
+use axum::{body::Body, http::Request, Router};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use simllm_core::config::Config;
-use simllm_server::{routes, state::AppState};
+use simllm_server::state::AppState;
 use simllm_store::Store;
 
 // Fast, error-free profile whose sampled lengths (mean 400) are far above the
@@ -33,10 +33,7 @@ bots:
 fn app() -> Router {
     let config: Config = serde_yaml::from_str(CONFIG).unwrap();
     let state = AppState::new(config, Store::open_temporary().unwrap(), None);
-    Router::new()
-        .route("/v1/chat/completions", post(routes::chat_completions))
-        .route("/v1/messages", post(routes::messages))
-        .with_state(state)
+    simllm_server::app(state)
 }
 
 async fn post_json(path: &str, body: Value) -> String {
@@ -61,7 +58,7 @@ fn sse_events(body: &str) -> Vec<Value> {
 }
 
 fn words(s: &str) -> u64 {
-    s.split_whitespace().count() as u64
+    simllm_server::engine::util::count_tokens(s) as u64
 }
 
 fn chat(limit_field: &str, limit: u32, stream: bool, seed: u64) -> Value {
@@ -102,6 +99,7 @@ async fn streaming_respects_max_tokens_and_reports_usage() {
             let content: Vec<&str> = events
                 .iter()
                 .filter_map(|e| e["choices"][0]["delta"]["content"].as_str())
+                .filter(|c| !c.is_empty())
                 .collect();
             assert_eq!(content.len(), 40, "{field} seed {seed}");
             assert_eq!(words(&content.concat()), 40, "{field} seed {seed}");

@@ -48,11 +48,14 @@ pub async fn artifacts_summary(State(state): State<AppState>) -> Response {
         .collect();
 
     let summary = SummaryResponse {
-        total_requests: 0, // Would be tracked in store
+        total_requests: state
+            .extras
+            .total_requests
+            .load(std::sync::atomic::Ordering::Relaxed),
         active_requests: state.load_tracker.active_requests(),
         current_rps: state.current_rps(),
         profiles,
-        uptime_secs: 0, // Would need to track server start time
+        uptime_secs: state.extras.started.elapsed().as_secs(),
     };
 
     Json(summary).into_response()

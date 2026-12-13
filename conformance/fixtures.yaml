@@ -1,0 +1,13 @@
+# Scripted responses used by the conformance suite.
+fixtures:
+  - match: { contains: "fixture: capital of France" }
+    response: { content: "The capital of France is Paris." }
+  - match: { contains: "fixture: script" }
+    responses:
+      - content: "first"
+      - content: "second"
+  - match: { contains: "fixture: forced tool", has_tool: lookup }
+    response:
+      tool_calls: [{ name: lookup, arguments: { query: "simllm" } }]
+  - match: { contains: "fixture: overloaded" }
+    response: { error: { status: 529, message: "scripted overload" } }

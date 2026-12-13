@@ -1,13 +1,12 @@
 pub mod artifacts;
-pub mod chat;
 pub mod health;
-pub mod messages;
 pub mod metrics;
-pub mod models;
 
 pub use artifacts::*;
-pub use chat::*;
 pub use health::*;
-pub use messages::*;
 pub use metrics::*;
-pub use models::*;
+
+// Generation endpoints live in `crate::dialects`; re-exported here for the
+// routes that existed in v0.1.
+pub use crate::dialects::anthropic::messages;
+pub use crate::dialects::openai::{chat_completions, list_models};
