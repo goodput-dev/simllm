@@ -9,6 +9,7 @@ use hdrhistogram::Histogram;
 use serde::{Deserialize, Serialize};
 
 use crate::load_generator::RequestResult;
+use crate::metrics_collector::SimLLMMetrics;
 
 /// Aggregated benchmark results
 #[derive(Debug)]
@@ -33,6 +34,8 @@ pub struct BenchmarkResults {
     last_sample_time: chrono::DateTime<chrono::Utc>,
     /// Requests in current second
     current_second_requests: u64,
+    /// simllm's own view at the end of the run
+    server: Option<SimLLMMetrics>,
 }
 
 impl BenchmarkResults {
@@ -49,7 +52,18 @@ impl BenchmarkResults {
             rps_samples: Vec::new(),
             last_sample_time: chrono::Utc::now(),
             current_second_requests: 0,
+            server: None,
         }
+    }
+
+    /// Attach simllm's server-side metrics (shown in the summary and export)
+    pub fn set_server_metrics(&mut self, metrics: SimLLMMetrics) {
+        self.server = Some(metrics);
+    }
+
+    /// simllm's server-side metrics, if collected
+    pub fn server_metrics(&self) -> Option<&SimLLMMetrics> {
+        self.server.as_ref()
     }
 
     /// Record a request result
@@ -219,6 +233,32 @@ impl BenchmarkResults {
             }
         }
 
+        if let Some(server) = &self.server {
+            summary.push_str("\nsimllm (server side):\n");
+            summary.push_str(&format!("  Requests served: {}\n", server.total_requests));
+            summary.push_str(&format!(
+                "  Injected errors: {}{}\n",
+                server.failed_requests,
+                if server.errors_by_code.is_empty() {
+                    String::new()
+                } else {
+                    let codes: Vec<String> = server
+                        .errors_by_code
+                        .iter()
+                        .map(|(c, n)| format!("{c}: {n}"))
+                        .collect();
+                    format!(" ({})", codes.join(", "))
+                }
+            ));
+            if let Some(ttft) = server.ttft_mean_ms {
+                summary.push_str(&format!("  Mean TTFT: {ttft:.0}ms\n"));
+            }
+            if let Some(lat) = server.total_latency_mean_ms {
+                summary.push_str(&format!("  Mean duration: {lat:.0}ms\n"));
+            }
+            summary.push_str(&format!("  Output tokens: {}\n", server.tokens_out));
+        }
+
         summary.push_str("\n═══════════════════════════════════════════════════════════════\n");
 
         summary
@@ -250,6 +290,7 @@ impl BenchmarkResults {
             },
             errors: self.error_counts.clone(),
             rps_samples: self.rps_samples.clone(),
+            server: self.server.clone(),
         };
 
         let json = serde_json::to_string_pretty(&export)?;
@@ -278,6 +319,9 @@ struct ExportedResults {
     tokens: TokenStats,
     errors: HashMap<String, u64>,
     rps_samples: Vec<f64>,
+    /// simllm's own counters at the end of the run
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server: Option<SimLLMMetrics>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

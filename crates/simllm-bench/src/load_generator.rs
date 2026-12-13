@@ -22,6 +22,8 @@ pub struct LoadGeneratorConfig {
     pub duration: Duration,
     pub rps_limit: Option<u32>,
     pub ramp_up: Duration,
+    /// Headers sent with every request (gateway auth and routing)
+    pub headers: Vec<(String, String)>,
 }
 
 /// Result of a single request
@@ -224,13 +226,14 @@ impl LoadGenerator {
             "max_tokens": 100
         });
 
-        let response = client
+        let mut request = client
             .post(&url)
             .header("Content-Type", "application/json")
-            .header("Authorization", "Bearer sk-simllm-bench-1234")
-            .json(&body)
-            .send()
-            .await;
+            .json(&body);
+        for (name, value) in &config.headers {
+            request = request.header(name.as_str(), value.as_str());
+        }
+        let response = request.send().await;
 
         match response {
             Ok(resp) => {

@@ -21,7 +21,7 @@ cargo build --release --bins
 ```
 
 `scripts/screenshots/traffic-direct.yaml` uses `gateway_type: direct`. To go through
-a gateway, set `gateway_type: litellm` (or `custom`) and point `url` at it; see
+a gateway, set `gateway_type: litellm`, `ultrallm` (or `custom`) and point `url` at it; see
 [`examples/demo/traffic.yaml`](../examples/demo/traffic.yaml) for a fully commented config.
 
 ### Options
@@ -172,15 +172,27 @@ an unknown model is served by the first profile in the config.
 
 ## simllm bench
 
-`simllm bench` brings up simllm and a gateway (LiteLLM or Portkey) with Docker Compose,
-runs a load test with a dashboard, and tears the stack down. It needs Docker.
+`simllm bench` brings up simllm and a gateway (LiteLLM, Portkey or ultrallm) with Docker
+Compose, runs a load test with a dashboard, and tears the stack down. It needs Docker.
 Run `simllm bench --help` for options (`--gateway`, `--duration`, `--concurrency`,
 `--rps-limit`, `--demo-profile`, `--export-json`, `--no-tui`, ...). Compose templates are in
 [`docker/templates/`](../docker/templates/).
+
+- **LiteLLM** and **ultrallm** get a generated `model_list` routing the bench models to
+  `http://simllm:8080/v1`. ultrallm gets a random `MASTER_KEY` and `JWT_SECRET` per run.
+- **Portkey** (open source) has no routing config: each request carries
+  `x-portkey-provider: openai` and `x-portkey-custom-host: http://simllm:8080/v1`, and the
+  container is started with `TRUSTED_CUSTOM_HOSTS=simllm`.
+- Images: `SIMLLM_IMAGE`, `LITELLM_IMAGE`, `PORTKEY_IMAGE`, `ULTRALLM_IMAGE` override the
+  defaults.
+- The **simllm (server side)** panel polls simllm's `/artifacts/load`, `/artifacts/summary`,
+  `/metrics` and `/health`; the final snapshot goes into the summary and the JSON export
+  (`server`).
 
 ## Troubleshooting
 
 - **Port in use:** pass `--listen 127.0.0.1:<port>` to `simllm serve`.
 - **Traffic generator cannot connect:** check `curl <url>/health` against simllm, or the
-  gateway's own health route; with `gateway_type: litellm` the generator checks LiteLLM's health endpoint.
+  gateway's own health route; with `gateway_type: litellm` the generator checks LiteLLM's health
+  endpoint, with `gateway_type: ultrallm` it checks `/health`.
 - **Verbose logs:** `RUST_LOG=debug simllm serve ...`, `RUST_LOG=simllm_traffic=debug simllm-traffic ...`.

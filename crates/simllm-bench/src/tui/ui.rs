@@ -110,14 +110,83 @@ fn draw_progress(f: &mut Frame, area: Rect, app: &App) {
 fn draw_main_content(f: &mut Frame, area: Rect, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(35), Constraint::Percentage(65)])
+        .constraints([
+            Constraint::Percentage(25),
+            Constraint::Percentage(45),
+            Constraint::Percentage(30),
+        ])
         .split(area);
 
     // Left: Stats
     draw_stats(f, chunks[0], app);
 
-    // Right: Histograms
+    // Middle: Histograms
     draw_histograms(f, chunks[1], app);
+
+    // Right: simllm's own view
+    draw_server(f, chunks[2], app);
+}
+
+/// Lines of the server-side panel (polled from simllm's `/artifacts/load`,
+/// `/artifacts/summary` and `/metrics`).
+pub fn server_lines(m: Option<&crate::metrics_collector::SimLLMMetrics>) -> Vec<String> {
+    let Some(m) = m.filter(|m| m.reachable) else {
+        return vec!["waiting for simllm...".to_string()];
+    };
+    let ms = |v: Option<f64>| {
+        v.map(|v| format!("{v:.0}ms"))
+            .unwrap_or_else(|| "--".into())
+    };
+    let mut lines = vec![
+        format!("Served: {}", m.total_requests),
+        format!("Active: {}  Queue: {}", m.active_requests, m.queue_depth),
+        format!(
+            "RPS (simllm): {}",
+            m.current_rps
+                .map(|r| format!("{r:.1}"))
+                .unwrap_or_else(|| "--".into())
+        ),
+        format!("Mean TTFT: {}", ms(m.ttft_mean_ms)),
+        format!("Mean duration: {}", ms(m.total_latency_mean_ms)),
+        format!(
+            "Tokens/s: {}",
+            m.tokens_per_second
+                .map(|t| format!("{t:.0}"))
+                .unwrap_or_else(|| "--".into())
+        ),
+    ];
+    let errors = if m.errors_by_code.is_empty() {
+        "none".to_string()
+    } else {
+        m.errors_by_code
+            .iter()
+            .map(|(c, n)| format!("{c}:{n}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    lines.push(format!("Injected errors: {errors}"));
+    if m.stream_aborts > 0 {
+        lines.push(format!("Stream aborts: {}", m.stream_aborts));
+    }
+    if let Some(up) = m.uptime_secs {
+        lines.push(format!("Uptime: {up}s"));
+    }
+    lines
+}
+
+fn draw_server(f: &mut Frame, area: Rect, app: &App) {
+    let lines: Vec<Line> = server_lines(app.simllm_metrics.as_ref())
+        .into_iter()
+        .map(Line::from)
+        .collect();
+    let paragraph = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title("simllm (server side)"),
+        )
+        .wrap(Wrap { trim: true });
+    f.render_widget(paragraph, area);
 }
 
 fn draw_stats(f: &mut Frame, area: Rect, app: &App) {
@@ -324,4 +393,30 @@ fn draw_footer(f: &mut Frame, area: Rect, _app: &App) {
     .style(Style::default().fg(Color::DarkGray));
 
     f.render_widget(footer, area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metrics_collector::SimLLMMetrics;
+
+    #[test]
+    fn server_panel_shows_polled_values() {
+        assert_eq!(server_lines(None), vec!["waiting for simllm..."]);
+        let mut m = SimLLMMetrics {
+            reachable: true,
+            total_requests: 42,
+            active_requests: 3,
+            current_rps: Some(2.5),
+            ttft_mean_ms: Some(480.4),
+            ..Default::default()
+        };
+        m.errors_by_code.insert(429, 2);
+        let lines = server_lines(Some(&m)).join("\n");
+        assert!(lines.contains("Served: 42"));
+        assert!(lines.contains("Active: 3"));
+        assert!(lines.contains("RPS (simllm): 2.5"));
+        assert!(lines.contains("Mean TTFT: 480ms"));
+        assert!(lines.contains("Injected errors: 429:2"));
+    }
 }

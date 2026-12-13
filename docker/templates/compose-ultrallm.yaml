@@ -1,0 +1,36 @@
+# ultrallm Gateway Overlay for SimLLM Bench
+# Extends compose-base.yaml
+#
+# ultrallm refuses weak secrets: MASTER_KEY and JWT_SECRET must each be at
+# least 32 characters, and must not contain placeholder words such as
+# "dev", "test", "change" or "secret". Generate them, for example:
+#   export MASTER_KEY="sk-$(openssl rand -hex 32)" JWT_SECRET="$(openssl rand -hex 32)"
+# Clients authenticate with `Authorization: Bearer $MASTER_KEY`.
+
+services:
+  gateway:
+    image: ${ULTRALLM_IMAGE:-ghcr.io/goodput-dev/ultrallm:latest}
+    container_name: simllm-bench-ultrallm
+    ports:
+      - "${GATEWAY_PORT:-4000}:4000"
+    volumes:
+      - ${ULTRALLM_CONFIG:?ULTRALLM_CONFIG required}:/etc/ultrallm/config.yaml:ro
+    environment:
+      - MASTER_KEY=${MASTER_KEY:?MASTER_KEY required}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET required}
+      - HOST=0.0.0.0
+      - PORT=4000
+      - RUST_LOG=${ULTRALLM_LOG:-info}
+    command: ["server", "--config", "/etc/ultrallm/config.yaml"]
+    depends_on:
+      simllm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    networks:
+      - bench-net
+    restart: unless-stopped

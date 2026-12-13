@@ -31,7 +31,7 @@ SimLLM is designed to slot into existing LLM infrastructure with minimal changes
 
 SimLLM ships layered Docker Compose templates
 ([`docker/templates/`](https://github.com/goodput-dev/simllm/tree/main/docker/templates))
-for the LiteLLM and Portkey gateways, plus the native `simllm-traffic` load
+for the LiteLLM, Portkey and UltraLLM gateways, plus the native `simllm-traffic` load
 generator — so you can stand up a realistic gateway-under-test stack quickly.
 
 ## Sections

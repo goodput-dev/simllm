@@ -20,8 +20,32 @@ use clap::{Args, ValueEnum};
 pub enum GatewayType {
     /// LiteLLM proxy gateway
     Litellm,
-    /// Portkey AI gateway
+    /// Portkey AI gateway (open-source, routed with x-portkey-* headers)
     Portkey,
+    /// ultrallm, Goodput's OpenAI-compatible gateway
+    Ultrallm,
+}
+
+impl GatewayType {
+    /// Port the gateway listens on inside its container (and the default
+    /// host port)
+    pub fn default_port(self) -> u16 {
+        match self {
+            GatewayType::Litellm => 4000,
+            GatewayType::Portkey => 8787,
+            GatewayType::Ultrallm => 4000,
+        }
+    }
+
+    /// Health route polled before the load starts
+    pub fn health_path(self) -> &'static str {
+        match self {
+            GatewayType::Litellm => "/health/liveliness",
+            // The Portkey gateway has no health route; `/` answers 200.
+            GatewayType::Portkey => "/",
+            GatewayType::Ultrallm => "/health",
+        }
+    }
 }
 
 impl std::fmt::Display for GatewayType {
@@ -29,6 +53,7 @@ impl std::fmt::Display for GatewayType {
         match self {
             GatewayType::Litellm => write!(f, "LiteLLM"),
             GatewayType::Portkey => write!(f, "Portkey"),
+            GatewayType::Ultrallm => write!(f, "ultrallm"),
         }
     }
 }
@@ -99,7 +124,7 @@ pub struct BenchArgs {
     #[arg(long, default_value = "8080")]
     pub simllm_port: u16,
 
-    /// Host port for the gateway container (default: 4000 LiteLLM, 8787 Portkey)
+    /// Host port for the gateway container (default: 4000 LiteLLM and ultrallm, 8787 Portkey)
     #[arg(long)]
     pub gateway_port: Option<u16>,
 
@@ -218,7 +243,7 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
     orchestrator.wait_for_healthy().await?;
 
     let gateway_url = orchestrator.gateway_url();
-    let simllm_url = orchestrator.simllm_artifacts_url();
+    let simllm_url = orchestrator.simllm_url();
 
     tracing::info!(gateway_url = %gateway_url, "Services ready, starting load test");
 
@@ -235,15 +260,16 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
         duration: config.duration,
         rps_limit: config.rps_limit,
         ramp_up: config.ramp_up,
+        headers: orchestrator.request_headers(),
     };
     let load_generator = load_generator::LoadGenerator::new(load_gen_config);
 
     // Create metrics collector
     let metrics_collector =
-        metrics_collector::MetricsCollector::new(simllm_url.to_string(), Duration::from_secs(1));
+        metrics_collector::MetricsCollector::new(simllm_url, Duration::from_secs(1));
 
     // Run benchmark
-    let results = if config.no_tui {
+    let mut results = if config.no_tui {
         // Text mode
         run_text_mode(
             load_generator,
@@ -270,6 +296,15 @@ pub async fn run_bench(args: BenchArgs) -> anyhow::Result<()> {
         )
         .await?
     };
+
+    // Last server-side snapshot, taken after the load stopped
+    let final_server =
+        metrics_collector::MetricsCollector::new(orchestrator.simllm_url(), Duration::from_secs(1))
+            .collect()
+            .await;
+    if final_server.reachable {
+        results.set_server_metrics(final_server);
+    }
 
     // Print final results
     println!("\n{}", results.summary());

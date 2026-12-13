@@ -1,19 +1,29 @@
 # Portkey Gateway Overlay for SimLLM Bench
 # Extends compose-base.yaml
+#
+# The open-source Portkey gateway is routed per request with headers, not a
+# config file. Send these with every request:
+#   x-portkey-provider: openai
+#   x-portkey-custom-host: http://simllm:8080/v1
+#   Authorization: Bearer sk-simllm-fake-key   (passed on to simllm, ignored)
+# Newer gateway versions refuse private custom hosts unless they are listed
+# in TRUSTED_CUSTOM_HOSTS.
 
 services:
   gateway:
-    image: portkeyai/gateway:latest
+    image: ${PORTKEY_IMAGE:-portkeyai/gateway:latest}
     container_name: simllm-bench-portkey
     ports:
       - "${GATEWAY_PORT:-8787}:8787"
     environment:
       - PORTKEY_LOG_LEVEL=info
+      - TRUSTED_CUSTOM_HOSTS=simllm
     depends_on:
       simllm:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8787/v1/health"]
+      # The image ships wget, not curl, and has no health route; `/` answers 200.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/"]
       interval: 5s
       timeout: 3s
       retries: 10
