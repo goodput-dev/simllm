@@ -77,7 +77,7 @@ fn draw_header(f: &mut Frame, area: Rect, app: &App) {
                 .fg(Color::White)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::raw("v0.1.0"),
+        Span::raw(concat!("v", env!("CARGO_PKG_VERSION"))),
         Span::raw("  │  Gateway: "),
         Span::styled(
             format!("{}", app.config.gateway),
