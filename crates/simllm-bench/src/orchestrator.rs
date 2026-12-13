@@ -528,7 +528,7 @@ mod tests {
         for key in [&a.ultrallm_master_key, &a.ultrallm_jwt_secret] {
             assert!(key.len() >= 32);
             for weak in ["dev", "test", "change", "secret", "insecure"] {
-                assert!(!key.to_lowercase().contains(weak), "{key}");
+                assert!(!key.to_lowercase().contains(weak), "weak word {weak}");
             }
         }
         assert_eq!(
