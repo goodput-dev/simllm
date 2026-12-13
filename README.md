@@ -2,7 +2,7 @@
 
 # simllm
 
-**Test your LLM gateway against realistic providers without spending a token: streaming, latency, errors and load drift, fully offline.**
+**Test your LLM gateway against realistic providers without spending a token: every major provider's API, with streaming, latency, errors and load drift, fully offline.**
 
 [![CI](https://github.com/goodput-dev/simllm/actions/workflows/ci.yml/badge.svg)](https://github.com/goodput-dev/simllm/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
@@ -13,7 +13,7 @@
 
 </div>
 
-simllm is a synthetic upstream LLM provider. Point your gateway, SDK or test suite at it instead of OpenAI or Anthropic and it answers like a real model under load: time to first token, token-by-token cadence, 429s and 500s, mid-stream aborts, refusals and cost, all drawn from distributions you configure per "provider profile". It is a single Rust binary that generates everything locally and never calls out.
+simllm is a synthetic upstream LLM provider. Point your gateway, SDK or test suite at it instead of OpenAI, Anthropic, Gemini, Bedrock, Cohere, Azure OpenAI or Ollama, and it answers in that provider's wire format like a real model under load: time to first token, token-by-token cadence, 429s and 500s, mid-stream aborts, refusals and cost, all drawn from distributions you configure per "provider profile". It is a single Rust binary that generates everything locally and never calls out.
 
 <p align="center">
   <img src="docs/assets/hero.png" alt="Terminal: simllm serve starts with the demo config and lists its OpenAI- and Anthropic-compatible endpoints; a curl request with max_tokens 6 then streams a gpt-4o-mini chat completion as server-sent events, one token per chunk, six tokens, ending with finish_reason length and [DONE] (chunk ids and timestamps trimmed)" width="860">
@@ -36,7 +36,7 @@ docker run --rm -p 8080:8080 ghcr.io/goodput-dev/simllm                         
 cargo install --locked --git https://github.com/goodput-dev/simllm simllm-server simllm-traffic  # from source
 ```
 
-The script downloads the release archive for your OS and CPU (static musl builds on Linux), checks its sha256 and puts `simllm` and `simllm-traffic` in `~/.local/bin` (`INSTALL_DIR` to change it, `SIMLLM_VERSION=v0.1.0` to pin). Release archives for Linux x86_64/aarch64 (gnu and musl) and macOS x86_64/arm64 are on the [releases page](https://github.com/goodput-dev/simllm/releases), each with a `.sha256`, a cosign signature and SLSA provenance. More in the [install guide](https://simllm.goodput.dev/docs/install/).
+The script downloads the release archive for your OS and CPU (static musl builds on Linux), checks its sha256 and puts `simllm` and `simllm-traffic` in `~/.local/bin` (`INSTALL_DIR` to change it, `SIMLLM_VERSION=v0.2.0` to pin). Release archives for Linux x86_64/aarch64 (gnu and musl) and macOS x86_64/arm64 are on the [releases page](https://github.com/goodput-dev/simllm/releases), each with a `.sha256`, a cosign signature and SLSA provenance. More in the [install guide](https://simllm.goodput.dev/docs/install/).
 
 ## Quickstart in 60 seconds
 
@@ -55,7 +55,7 @@ curl -sN localhost:8080/v1/chat/completions -H 'Content-Type: application/json' 
   -d '{"model":"gpt-4o-mini","stream":true,"messages":[{"role":"user","content":"Hi"}]}'
 ```
 
-The `model` field picks a profile (`gpt-4`, `gpt-4o-mini`, `claude-3-sonnet`, `error-prone`, `high-load` in the demo config). Any OpenAI client works by setting its base URL to `http://localhost:8080/v1`; Anthropic clients can use `POST /v1/messages`.
+The `model` field picks a profile (`gpt-4`, `gpt-4o-mini`, `claude-3-sonnet`, `error-prone`, `high-load` in the demo config). Point any official SDK at `http://localhost:8080`: OpenAI (`/v1`), Anthropic, google-genai (Gemini and Vertex), boto3 `bedrock-runtime`, Cohere, `AzureOpenAI` and Ollama clients all work unchanged.
 
 Then put some load on it with the traffic generator and watch the dashboard:
 
@@ -78,15 +78,17 @@ Everything simllm serves is also on `GET /metrics` in Prometheus format, labelle
 
 | Area | What you get |
 |---|---|
-| **APIs** | OpenAI-compatible `POST /v1/chat/completions` (streaming SSE and non-streaming) and `GET /v1/models`; Anthropic-compatible `POST /v1/messages`; `/health`, `/ready` |
+| **APIs** | OpenAI chat, completions, responses, embeddings, images, audio, moderations, files, batches and models; Anthropic messages; Gemini and Vertex AI; Bedrock Converse and InvokeModel with event-stream framing; Cohere chat, embed and rerank; Azure OpenAI deployment routes; Ollama. See the [endpoint and dialect support table](docs/endpoints.md) |
+| **Correctness** | Tool calls (streamed and not), logprobs including prompt logprobs with `echo`, usage with cached and reasoning tokens, `stream_options.include_usage`, JSON-schema output, provider-specific error bodies and rate-limit headers. Every dialect is tested in CI with its official SDK |
 | **Latency** | Per-profile TTFT and inter-token latency distributions (lognormal, gamma, positive normal, negative binomial, beta), with load-aware drift: latency rises as RPS rises |
-| **Failure injection** | Per-profile HTTP 429/500 probabilities, timeouts, mid-stream aborts and refusals |
+| **Failure injection** | Per-profile probabilities for HTTP 400/401/403/404/429/500/502/503/504/529, timeouts, mid-stream aborts and refusals; enforced rate limits and context windows; `x-simllm-fault` forces one per request |
+| **Scripted answers** | [Fixtures](docs/fixtures.md) map request matchers to canned content, tool calls or errors; [record and replay](docs/replay.md) serves captured real traffic back offline |
 | **Tokens and cost** | Output-length distributions, input overhead tokens, per-profile pricing, cost counters |
 | **Bot types** | Weighted request archetypes (helpdesk, tool user, summariser, ...) that shape prompts, turn counts and refusal bias ([docs/bot-types.md](docs/bot-types.md)) |
-| **Determinism** | `server.seed` makes runs repeatable |
-| **Observability** | Prometheus `/metrics`; optional OTLP trace export; JSON summaries under `/artifacts/*` for CI assertions |
+| **Determinism** | `server.seed` makes runs repeatable; `server.seed_from_request` gives the same request the same answer every time |
+| **Observability** | Prometheus `/metrics`; [OTLP GenAI traces](docs/observability.md) (one `gen_ai.*` span per simulated call, for LMStore or any OTLP backend); JSON summaries under `/artifacts/*` for CI assertions |
 | **Traffic generator** | `simllm-traffic`: personas with think time, multi-turn sessions and retries; built-in scenarios (`steady-state`, `ramp-up`, `load-spike`, `fallback-test`, `routing-stress`); ratatui dashboard; JSON export ([docs/traffic-and-demo.md](docs/traffic-and-demo.md)) |
-| **Profile fitting** | `simllm proxy` records real upstream traffic to a trace file; `simllm fit` turns JSON or CSV traces into a profile YAML ([guide](documentation/docs/guides/trace-to-profile.md)) |
+| **Profile fitting** | `simllm proxy` forwards real upstream traffic and records timing traces (and, with `--record`, whole exchanges for replay); `simllm fit` turns JSON or CSV traces into a profile YAML ([guide](documentation/docs/guides/trace-to-profile.md)) |
 | **Gateway bench** | `simllm bench` brings up simllm plus LiteLLM or Portkey with Docker Compose and load-tests the pair |
 
 ### Binaries
@@ -135,6 +137,7 @@ simllm stands in for real providers wherever the other tools need an upstream: p
 
 ## Docs and configuration
 
+- **APIs:** [endpoint and dialect support](docs/endpoints.md), [fixtures](docs/fixtures.md), [record and replay](docs/replay.md).
 - **Configuration:** [`simllm.example.yaml`](simllm.example.yaml) is a minimal annotated config; [`examples/demo/`](examples/demo/) has the five demo profiles, a LiteLLM config and traffic configs. Reference: [provider profiles](docs/provider-profiles.md), [bot types](docs/bot-types.md), [config schema](documentation/docs/reference/config-schema.md).
 - **Docs site:** [simllm.goodput.dev/docs](https://simllm.goodput.dev/docs/): install, testing with SDKs, CI, fault injection, traffic and bench, metrics, API and CLI reference.
 - **Tests and CI:** [`examples/ci/simllm.yaml`](examples/ci/simllm.yaml) has one fast, seeded profile per failure mode (`fast`, `always-429`, `always-500`, `flaky`, `timeout`, `aborts`, `refuses`, `slow`); the container image ships it as `/etc/simllm/ci.yaml` (`SIMLLM_CONFIG=/etc/simllm/ci.yaml`).
@@ -151,6 +154,11 @@ The full docs site sources are in [`documentation/`](documentation/) (MkDocs).
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --workspace
+
+# SDK conformance: official OpenAI, Anthropic, google-genai, boto3, Cohere and Ollama clients
+cargo build -p simllm-server
+pip install -r conformance/requirements.txt
+pytest conformance
 ```
 
 `scripts/screenshots/run.sh` regenerates the images in `docs/assets/` from real runs (it needs `tmux` and a headless Chromium).

@@ -9,11 +9,22 @@ Complete YAML configuration reference, derived from the `Config` struct in
 server:                   # Required
   listen: string          # Bind address, e.g. "0.0.0.0:8080"
   seed: integer           # Optional u64 seed for determinism
+  seed_from_request: bool # Optional: same request, same answer
+  api_keys: [string]      # Optional: require one of these keys (401 otherwise)
+  strict_models: bool     # Optional: unknown models get 404 instead of the first profile
+  fixtures: string        # Optional: scripted-responses YAML file
+  replay: string          # Optional: JSON Lines recording to replay
 
 profiles:                 # Required: list of provider profiles
   - name: string
-    protocol: string      # "openai" or "anthropic"
+    protocol: string      # "openai" or "anthropic" (every endpoint and dialect is served either way)
     model_family: string  # Optional free-form label
+    aliases: [string]     # Optional: other model names that pick this profile
+    context_window: int   # Optional: longer prompts get the provider's context-length error
+    embedding_dimensions: int     # Optional: default embedding size
+    caching: CachingConfig        # Optional: prefix cache (cached-token usage)
+    rate_limits: RateLimitConfig  # Optional: rate-limit headers, enforced if asked
+    reasoning: ReasoningConfig    # Optional: reasoning tokens
     latency: LatencyConfig
     tokens: TokensConfig
     streaming: StreamingConfig    # Optional
@@ -34,6 +45,7 @@ bots:                     # Required: list of bot archetypes
 observability:            # Optional (defaults to none)
   otel: OtelConfig
   prometheus: PrometheusConfig
+  genai_traces: GenAiTracesConfig   # OTLP GenAI spans, one per model call
 
 storage:                  # Optional (top-level section)
   path: string            # Default "./simllm_data"
@@ -73,6 +85,19 @@ server:
 | Type | integer (u64) |
 | Required | No |
 | Default | system-time-derived |
+
+### server.seed_from_request, api_keys, strict_models, fixtures, replay
+
+```yaml
+server:
+  seed_from_request: true    # seed each request from its model and prompt
+  api_keys: [test-key]       # Bearer, x-api-key, api-key, x-goog-api-key or ?key=
+  strict_models: true        # unknown model -> 404 in the provider's error format
+  fixtures: fixtures.yaml    # see the fixtures guide
+  replay: session.jsonl      # see the record and replay guide
+```
+
+`--fixtures` / `SIMLLM_FIXTURES` and `--replay` / `SIMLLM_REPLAY` override the last two.
 
 !!! note "Storage is a top-level section"
     Storage is configured under the top-level `storage:` key, **not** under `server:`.
@@ -205,7 +230,7 @@ streaming:
 
 ### profiles[].errors
 
-Optional error injection. Only HTTP `429`, HTTP `500`, and a `timeout` mode are supported.
+Optional error injection: HTTP `400`, `401`, `403`, `404`, `429`, `500`, `502`, `503`, `504` and `529`, each with a `base_prob` and optional `drift`, plus a `timeout` mode. Errors are rendered in the dialect of the endpoint that was called.
 
 ```yaml
 errors:
@@ -228,8 +253,30 @@ errors:
 |-------|-------------|
 | `http.429` | Rate-limit error: `base_prob` (+ optional `drift`) |
 | `http.500` | Server error: `base_prob` (+ optional `drift`) |
+| `http.400` … `http.529` | Any of 400, 401, 403, 404, 502, 503, 504, 529, same shape |
 | `timeout.base_prob` | Timeout probability |
 | `timeout.when` | Optional condition string |
+
+### profiles[].aliases, context_window, caching, rate_limits, reasoning
+
+```yaml
+profiles:
+  - name: fast
+    aliases: [gpt-4o, claude-sonnet-4-5, gemini-2.0-flash]
+    context_window: 128000
+    embedding_dimensions: 1536
+    caching: { enabled: true, min_prefix_tokens: 1024 }
+    rate_limits: { requests_per_minute: 500, tokens_per_minute: 200000, enforce: false }
+    reasoning: { always: false, tokens: { dist: lognormal, p50: 300, p95: 1200 } }
+```
+
+| Field | Notes |
+|-------|-------|
+| `aliases` | Extra model names for this profile |
+| `context_window` | Prompts over it get the provider's context-length error |
+| `caching.min_prefix_tokens` | A repeated prompt prefix at least this long is reported as cached (default 1024). Anthropic and Bedrock cache only where the request marks `cache_control` / `cachePoint` |
+| `rate_limits` | Values for the rate-limit headers; `enforce: true` returns 429 when exceeded (default limits 10000 rpm, 10M tpm) |
+| `reasoning` | Reasoning tokens for requests that ask for reasoning, or always when `always: true` |
 
 ### profiles[].quality
 
@@ -402,7 +449,24 @@ observability:
 | `listen` | string | Listen address for the exporter |
 
 !!! note "Metrics endpoint"
-    When Prometheus is enabled, metrics are also served on the main HTTP port at `/metrics`.
+    When Prometheus is enabled, `/metrics` is served on the main HTTP port and, when
+    `listen` is set to a different address, on that address too. A bind failure there is
+    logged and does not stop the server.
+
+### observability.genai_traces
+
+```yaml
+observability:
+  genai_traces:
+    endpoint: http://localhost:4318   # OTLP/HTTP; /v1/traces is appended
+    service_name: simllm
+    headers: {}
+    flush_interval_ms: 1000
+```
+
+One OTLP span per simulated model call with OpenTelemetry GenAI attributes (`gen_ai.*`),
+sent as OTLP/HTTP JSON. `--otlp-genai-endpoint` / `SIMLLM_OTLP_GENAI_ENDPOINT` overrides
+the endpoint. See [OpenTelemetry](../observability/opentelemetry.md).
 
 ## Storage
 
