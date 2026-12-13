@@ -234,7 +234,16 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
     info!("  OpenAI     /v1/chat/completions /v1/completions /v1/responses /v1/embeddings");
     info!("             /v1/images/* /v1/audio/* /v1/moderations /v1/files /v1/batches /v1/models");
     info!("  Anthropic  /v1/messages /v1/messages/count_tokens");
-    info!("  Rerank     /v1/rerank /v2/rerank");
+    info!("  Gemini     /v1beta/models/{{model}}:generateContent (and :streamGenerateContent, :countTokens, :embedContent)");
+    info!("  Vertex AI  /v1/projects/{{p}}/locations/{{l}}/publishers/{{google,anthropic}}/models/{{model}}:{{action}}");
+    info!("  Google OpenAI-compatible  /v1beta/openai/*  /v1/projects/{{p}}/locations/{{l}}/endpoints/openapi/*");
+    info!(
+        "  Bedrock    /model/{{id}}/converse /converse-stream /invoke /invoke-with-response-stream"
+    );
+    info!("  Cohere     /v2/chat /v1/chat /v1/embed /v2/embed");
+    info!("  Azure      /openai/deployments/{{deployment}}/* /openai/v1/* (needs ?api-version=)");
+    info!("  Ollama     /api/chat /api/generate /api/embed /api/tags");
+    info!("  Rerank     /v1/rerank /v2/rerank /rerank");
     info!("  Ops        /health /ready /metrics /artifacts/*");
 
     axum::serve(listener, app).await?;
