@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/goodput-dev/simllm"
@@ -75,13 +75,13 @@ arc-swap = "1.7"
 mimalloc = "0.1"
 
 # Internal crates
-simllm-core = { path = "crates/simllm-core", version = "0.1.0" }
-simllm-store = { path = "crates/simllm-store", version = "0.1.0" }
-simllm-ipc = { path = "crates/simllm-ipc", version = "0.1.0" }
-simllm-generator = { path = "crates/simllm-generator", version = "0.1.0" }
-simllm-server = { path = "crates/simllm-server", version = "0.1.0" }
-simllm-telemetry = { path = "crates/simllm-telemetry", version = "0.1.0" }
-simllm-bench = { path = "crates/simllm-bench", version = "0.1.0" }
-simllm-traffic = { path = "crates/simllm-traffic", version = "0.1.0" }
-simllm-fitter = { path = "crates/simllm-fitter", version = "0.1.0" }
-simllm-proxy = { path = "crates/simllm-proxy", version = "0.1.0" }
+simllm-core = { path = "crates/simllm-core", version = "0.2.0" }
+simllm-store = { path = "crates/simllm-store", version = "0.2.0" }
+simllm-ipc = { path = "crates/simllm-ipc", version = "0.2.0" }
+simllm-generator = { path = "crates/simllm-generator", version = "0.2.0" }
+simllm-server = { path = "crates/simllm-server", version = "0.2.0" }
+simllm-telemetry = { path = "crates/simllm-telemetry", version = "0.2.0" }
+simllm-bench = { path = "crates/simllm-bench", version = "0.2.0" }
+simllm-traffic = { path = "crates/simllm-traffic", version = "0.2.0" }
+simllm-fitter = { path = "crates/simllm-fitter", version = "0.2.0" }
+simllm-proxy = { path = "crates/simllm-proxy", version = "0.2.0" }
