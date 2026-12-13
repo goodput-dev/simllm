@@ -83,3 +83,13 @@ A request's `model` picks the profile in this order:
 4. The name without an Ollama-style `:tag`.
 
 If none of these match, the first profile answers, unless `server.strict_models` is set, in which case the request gets a 404. Responses echo the model name the client sent.
+
+## Not yet served
+
+These are tracked as issues:
+
+- Speech output as opus, aac and flac ([#44](https://github.com/goodput-dev/simllm/issues/44))
+- Anthropic Message Batches and Files APIs ([#45](https://github.com/goodput-dev/simllm/issues/45))
+- OpenAI Realtime, Assistants, vector stores, fine-tuning and image streaming ([#46](https://github.com/goodput-dev/simllm/issues/46))
+- Gemini cachedContents, files and Live API ([#47](https://github.com/goodput-dev/simllm/issues/47))
+- Bedrock SigV4 verification, ApplyGuardrail and CountTokens ([#48](https://github.com/goodput-dev/simllm/issues/48))

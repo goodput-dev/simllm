@@ -115,6 +115,12 @@ Everything simllm serves is also on `GET /metrics` in Prometheus format, labelle
 
 ## Roadmap
 
+- Speech output as opus, aac and flac ([#44](https://github.com/goodput-dev/simllm/issues/44))
+- Anthropic Message Batches and Files APIs ([#45](https://github.com/goodput-dev/simllm/issues/45))
+- OpenAI Realtime (WebSocket) and the remaining OpenAI surfaces ([#46](https://github.com/goodput-dev/simllm/issues/46))
+- Gemini cachedContents, files and Live API ([#47](https://github.com/goodput-dev/simllm/issues/47))
+- Bedrock: opt-in SigV4 verification, ApplyGuardrail, CountTokens ([#48](https://github.com/goodput-dev/simllm/issues/48))
+- Replay with the recorded pacing ([#49](https://github.com/goodput-dev/simllm/issues/49))
 - Multi-provider profile composition per gateway policy
 - Baseline-versus-load regression reports from fitted profiles
 
