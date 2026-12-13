@@ -49,6 +49,12 @@ struct ServeArgs {
     /// Scripted-response fixtures file (overrides server.fixtures)
     #[arg(long, env = "SIMLLM_FIXTURES")]
     fixtures: Option<String>,
+
+    /// Export one OTLP GenAI span per model call to this collector
+    /// (OTLP/HTTP JSON, e.g. http://localhost:4318); overrides
+    /// observability.genai_traces.endpoint
+    #[arg(long, env = "SIMLLM_OTLP_GENAI_ENDPOINT")]
+    otlp_genai_endpoint: Option<String>,
 }
 
 #[derive(Parser, Debug)]
@@ -131,12 +137,74 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
             .map_err(|e| anyhow::anyhow!("failed to load fixtures from {path}: {e}"))?;
         info!("Loaded {} fixtures from {}", fixtures.len(), path);
     }
-    let state = state.with_extras(simllm_server::engine::state::Extras::new(fixtures, None));
+    // OTLP GenAI trace emitter
+    let genai_cfg = match (
+        &args.otlp_genai_endpoint,
+        &config.observability.genai_traces,
+    ) {
+        (Some(ep), cfg) => {
+            let mut c = simllm_server::engine::otlp::OtlpGenAiConfig::new(ep.clone());
+            if let Some(cfg) = cfg {
+                c.service_name = cfg.service_name.clone();
+                c.headers = cfg.headers.clone();
+                c.flush_interval = std::time::Duration::from_millis(cfg.flush_interval_ms.max(10));
+            }
+            Some(c)
+        }
+        (None, Some(cfg)) if cfg.enabled => {
+            let mut c = simllm_server::engine::otlp::OtlpGenAiConfig::new(cfg.endpoint.clone());
+            c.service_name = cfg.service_name.clone();
+            c.headers = cfg.headers.clone();
+            c.flush_interval = std::time::Duration::from_millis(cfg.flush_interval_ms.max(10));
+            Some(c)
+        }
+        _ => None,
+    };
+    let genai: Option<std::sync::Arc<dyn simllm_server::engine::state::RecordSink>> = genai_cfg
+        .map(|c| {
+            info!("Exporting OTLP GenAI spans to {}", c.traces_url());
+            std::sync::Arc::new(simllm_server::engine::otlp::OtlpGenAiSink::spawn(c)) as _
+        });
+    let state = state.with_extras(simllm_server::engine::state::Extras::new(fixtures, genai));
+
+    // Separate Prometheus listener (observability.prometheus.listen). /metrics
+    // stays on the main listener too. A bind failure is logged, not fatal.
+    let listen_addr = args.listen.as_deref().unwrap_or(&config.server.listen);
+    if let Some(prom) = config
+        .observability
+        .prometheus
+        .as_ref()
+        .filter(|p| p.enabled)
+    {
+        if !prom.listen.is_empty() && prom.listen != listen_addr {
+            let metrics_app = axum::Router::new()
+                .route(
+                    "/metrics",
+                    axum::routing::get(simllm_server::routes::metrics),
+                )
+                .with_state(state.clone());
+            match prom.listen.parse::<SocketAddr>() {
+                Ok(prom_addr) => match tokio::net::TcpListener::bind(prom_addr).await {
+                    Ok(l) => {
+                        info!("Prometheus metrics listening on {}/metrics", prom_addr);
+                        tokio::spawn(async move {
+                            if let Err(e) = axum::serve(l, metrics_app).await {
+                                tracing::warn!("Prometheus listener stopped: {e}");
+                            }
+                        });
+                    }
+                    Err(e) => tracing::warn!(
+                        "could not bind prometheus.listen {prom_addr}: {e}; /metrics is still on the main listener"
+                    ),
+                },
+                Err(e) => tracing::warn!("invalid prometheus.listen {:?}: {e}", prom.listen),
+            }
+        }
+    }
 
     let app = simllm_server::app(state);
 
-    // Determine listen address
-    let listen_addr = args.listen.as_deref().unwrap_or(&config.server.listen);
+    // Listen address
     let addr: SocketAddr = listen_addr.parse()?;
 
     // Start server

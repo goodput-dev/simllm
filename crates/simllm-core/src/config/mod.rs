@@ -35,6 +35,37 @@ pub struct Config {
 pub struct ObservabilityConfig {
     pub otel: Option<OtelConfig>,
     pub prometheus: Option<PrometheusConfig>,
+    /// OTLP GenAI trace emitter: one `gen_ai.*` span per simulated model call.
+    #[serde(default)]
+    pub genai_traces: Option<GenAiTracesConfig>,
+}
+
+/// Exports a span per simulated model call as OTLP/HTTP JSON.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub struct GenAiTracesConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Collector base URL, e.g. `http://localhost:4318` (`/v1/traces` is appended).
+    pub endpoint: String,
+    #[serde(default = "default_service_name")]
+    pub service_name: String,
+    /// Extra HTTP headers, e.g. an authorization header for the collector.
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+    #[serde(default = "default_flush_ms")]
+    pub flush_interval_ms: u64,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_service_name() -> String {
+    "simllm".into()
+}
+
+fn default_flush_ms() -> u64 {
+    1000
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
