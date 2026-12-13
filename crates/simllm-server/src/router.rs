@@ -7,7 +7,9 @@ use axum::{
 };
 use tower_http::trace::TraceLayer;
 
-use crate::dialects::{anthropic, files, media, openai, rerank, responses};
+use crate::dialects::{
+    anthropic, azure, bedrock, cohere, files, gemini, media, ollama, openai, rerank, responses,
+};
 use crate::routes;
 use crate::state::AppState;
 
@@ -37,7 +39,16 @@ fn openai_v1() -> Router<AppState> {
         .route("/batches/:id", get(files::get_batch))
         .route("/batches/:id/cancel", post(files::cancel_batch))
         .route("/models", get(openai::list_models))
-        .route("/models/:id", get(openai::get_model))
+        // GET: OpenAI model; POST: Gemini v1 `models/{model}:{method}`
+        .route(
+            "/models/:id",
+            get(openai::get_model).post(gemini::beta_action),
+        )
+        // Vertex AI
+        .route(
+            "/projects/:project/locations/:location/publishers/:publisher/models/:target",
+            post(gemini::vertex_action),
+        )
 }
 
 pub fn app(state: AppState) -> Router {
@@ -53,6 +64,69 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/rerank", post(rerank::rerank))
         .route("/v2/rerank", post(rerank::rerank_v2))
         .route("/rerank", post(rerank::rerank))
+        // Gemini API and Vertex AI (v1beta1)
+        .route("/v1beta/models", get(gemini::list_models))
+        .route(
+            "/v1beta/models/:target",
+            get(gemini::beta_get).post(gemini::beta_action),
+        )
+        .route(
+            "/v1beta1/projects/:project/locations/:location/publishers/:publisher/models/:target",
+            post(gemini::vertex_action),
+        )
+        // Amazon Bedrock Runtime
+        .route("/model/:model/converse", post(bedrock::converse))
+        .route(
+            "/model/:model/converse-stream",
+            post(bedrock::converse_stream),
+        )
+        .route("/model/:model/invoke", post(bedrock::invoke))
+        .route(
+            "/model/:model/invoke-with-response-stream",
+            post(bedrock::invoke_stream),
+        )
+        // Cohere
+        .route("/v2/chat", post(cohere::chat_v2))
+        .route("/v1/chat", post(cohere::chat_v1))
+        .route("/v1/embed", post(cohere::embed_v1))
+        .route("/v2/embed", post(cohere::embed_v2))
+        // Azure OpenAI
+        .route(
+            "/openai/deployments/:dep/chat/completions",
+            post(azure::chat),
+        )
+        .route(
+            "/openai/deployments/:dep/completions",
+            post(azure::completions),
+        )
+        .route(
+            "/openai/deployments/:dep/embeddings",
+            post(azure::embeddings),
+        )
+        .route(
+            "/openai/deployments/:dep/images/generations",
+            post(azure::images),
+        )
+        .route("/openai/deployments/:dep/audio/speech", post(azure::speech))
+        .route(
+            "/openai/deployments/:dep/audio/transcriptions",
+            post(azure::transcriptions),
+        )
+        .route(
+            "/openai/deployments/:dep/audio/translations",
+            post(azure::translations),
+        )
+        .route("/openai/responses", post(azure::responses_create))
+        .nest("/openai/v1", openai_v1())
+        // Ollama
+        .route("/api/chat", post(ollama::chat))
+        .route("/api/generate", post(ollama::generate))
+        .route("/api/embed", post(ollama::embed))
+        .route("/api/embeddings", post(ollama::embeddings_legacy))
+        .route("/api/tags", get(ollama::tags))
+        .route("/api/show", post(ollama::show))
+        .route("/api/ps", get(ollama::ps))
+        .route("/api/version", get(ollama::version))
         // Images served by URL
         .route("/simllm/images/:seed/:file", get(media::image_file))
         // Operational
