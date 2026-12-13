@@ -11,6 +11,7 @@ pub mod fault;
 pub mod fixtures;
 pub mod logprobs;
 pub mod otlp;
+pub mod replay;
 pub mod schema;
 pub mod state;
 pub mod util;

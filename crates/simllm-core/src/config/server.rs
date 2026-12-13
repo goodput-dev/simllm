@@ -20,6 +20,10 @@ pub struct ServerConfig {
     /// YAML file of request matchers and canned responses (see docs/fixtures.md).
     #[serde(default)]
     pub fixtures: Option<String>,
+    /// JSON Lines recording from `simllm proxy --record`; matching requests
+    /// get the recorded response (see docs/replay.md).
+    #[serde(default)]
+    pub replay: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -31,6 +35,7 @@ impl Default for ServerConfig {
             api_keys: Vec::new(),
             strict_models: false,
             fixtures: None,
+            replay: None,
         }
     }
 }

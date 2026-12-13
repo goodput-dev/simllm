@@ -138,6 +138,10 @@ pub fn app(state: AppState) -> Router {
         .route("/artifacts/models", get(routes::artifacts_models))
         .route("/artifacts/bots", get(routes::artifacts_bots))
         .route("/artifacts/config", get(routes::artifacts_config))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::engine::replay::middleware,
+        ))
         .layer(DefaultBodyLimit::max(256 * 1024 * 1024))
         .layer(TraceLayer::new_for_http())
         .with_state(state)

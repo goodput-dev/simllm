@@ -40,3 +40,4 @@ uuid = { workspace = true }
 futures-util = { workspace = true }
 async-stream = { workspace = true }
 parking_lot = { workspace = true }
+base64 = { workspace = true }

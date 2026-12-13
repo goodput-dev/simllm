@@ -55,6 +55,11 @@ struct ServeArgs {
     /// observability.genai_traces.endpoint
     #[arg(long, env = "SIMLLM_OTLP_GENAI_ENDPOINT")]
     otlp_genai_endpoint: Option<String>,
+
+    /// Replay recorded traffic (JSON Lines from `simllm proxy --record`):
+    /// matching requests get the recorded response; overrides server.replay
+    #[arg(long, env = "SIMLLM_REPLAY")]
+    replay: Option<String>,
 }
 
 #[derive(Parser, Debug)]
@@ -97,6 +102,10 @@ struct ProxyArgs {
     /// API key to pass to upstream
     #[arg(long, env = "LLM_API_KEY")]
     api_key: Option<String>,
+
+    /// Append every exchange to this JSON Lines file, for `simllm serve --replay`
+    #[arg(long)]
+    record: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -165,7 +174,18 @@ async fn run_serve(args: ServeArgs) -> anyhow::Result<()> {
             info!("Exporting OTLP GenAI spans to {}", c.traces_url());
             std::sync::Arc::new(simllm_server::engine::otlp::OtlpGenAiSink::spawn(c)) as _
         });
-    let state = state.with_extras(simllm_server::engine::state::Extras::new(fixtures, genai));
+    let mut extras = simllm_server::engine::state::Extras::new(fixtures, genai);
+    if let Some(path) = args.replay.as_ref().or(config.server.replay.as_ref()) {
+        let replay = simllm_server::engine::replay::Replay::load(std::path::Path::new(path))
+            .map_err(|e| anyhow::anyhow!("failed to load recording {path}: {e}"))?;
+        info!(
+            "Replaying {} recorded exchanges from {}",
+            replay.len(),
+            path
+        );
+        extras = extras.with_replay(replay);
+    }
+    let state = state.with_extras(extras);
 
     // Separate Prometheus listener (observability.prometheus.listen). /metrics
     // stays on the main listener too. A bind failure is logged, not fatal.
@@ -328,6 +348,7 @@ async fn run_proxy(args: ProxyArgs) -> anyhow::Result<()> {
         trace_output,
         capture_streaming: true,
         api_key: args.api_key,
+        record: args.record.clone(),
     };
 
     let proxy = CaptureProxy::new(config);
@@ -339,8 +360,10 @@ async fn run_proxy(args: ProxyArgs) -> anyhow::Result<()> {
 
     info!("Capture proxy listening on {}", addr);
     info!("Endpoints:");
-    info!("  POST /v1/chat/completions  - Proxied OpenAI chat");
-    info!("  POST /v1/messages          - Proxied Anthropic messages");
+    info!("  *    /*                    - Forwarded to the upstream (bodies streamed as-is)");
+    if let Some(r) = &args.record {
+        info!("  Recording exchanges to {:?}", r);
+    }
     info!("  GET  /proxy/traces         - Get captured traces");
     info!("  POST /proxy/flush          - Flush traces to file");
 

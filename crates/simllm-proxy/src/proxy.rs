@@ -1,45 +1,62 @@
-//! Main proxy implementation
+//! Main proxy implementation.
+//!
+//! Every request is forwarded to the upstream unchanged (method, path, query,
+//! headers other than hop-by-hop ones, body), and the upstream response is
+//! streamed back byte for byte, so SSE `event:` lines, NDJSON and binary
+//! bodies survive. Along the way the proxy measures timing for the fitter
+//! (TTFT and inter-token latency of streamed responses) and can record each
+//! exchange to a JSON Lines file for `simllm serve --replay`.
 
 use std::sync::Arc;
 
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{Request, State},
-    http::{HeaderMap, StatusCode},
-    response::{
-        sse::{Event, Sse},
-        IntoResponse, Response,
-    },
-    routing::{any, post},
+    http::{HeaderMap, HeaderName, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{any, get, post},
     Router,
 };
-use futures_util::{Stream, StreamExt};
+use futures_util::StreamExt;
 use reqwest::Client;
+use serde_json::Value;
 use tracing::{info, warn};
 
 use simllm_core::types::ChatCompletionRequest;
 
 use crate::capture::{TraceBuilder, TraceCollector};
 use crate::config::ProxyConfig;
+use crate::recording::{Exchange, Recorder};
 
 /// Capture proxy server
 pub struct CaptureProxy {
     config: ProxyConfig,
     client: Client,
     collector: Arc<TraceCollector>,
+    recorder: Option<Recorder>,
 }
 
 impl CaptureProxy {
     /// Create a new capture proxy
     pub fn new(config: ProxyConfig) -> Self {
         let collector = Arc::new(TraceCollector::new(config.trace_output.clone()));
-
+        let recorder = config
+            .record
+            .as_ref()
+            .and_then(|p| match Recorder::open(p) {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    warn!("cannot open recording file {}: {e}", p.display());
+                    None
+                }
+            });
         Self {
             config,
             client: Client::builder()
                 .build()
                 .expect("Failed to create HTTP client"),
             collector,
+            recorder,
         }
     }
 
@@ -51,320 +68,245 @@ impl CaptureProxy {
     /// Build the axum router
     pub fn router(self) -> Router {
         let state = Arc::new(self);
-
         Router::new()
-            // OpenAI-compatible endpoints
-            .route("/v1/chat/completions", post(handle_chat_completions))
-            // Anthropic-compatible endpoints
-            .route("/v1/messages", post(handle_messages))
-            // Pass through everything else
-            .route("/*path", any(handle_passthrough))
-            // Control endpoints
-            .route("/proxy/traces", axum::routing::get(get_traces))
-            .route("/proxy/flush", axum::routing::post(flush_traces))
+            .route("/proxy/traces", get(get_traces))
+            .route("/proxy/flush", post(flush_traces))
+            .route("/", any(forward))
+            .route("/*path", any(forward))
             .with_state(state)
     }
 }
 
-/// State shared with handlers
 type ProxyState = Arc<CaptureProxy>;
 
-/// Handle chat completions (OpenAI format)
-async fn handle_chat_completions(
-    State(proxy): State<ProxyState>,
-    headers: HeaderMap,
-    body: String,
-) -> Response {
-    let request_id = uuid::Uuid::new_v4().to_string();
+const HOP_BY_HOP: &[&str] = &[
+    "host",
+    "content-length",
+    "connection",
+    "keep-alive",
+    "transfer-encoding",
+    "upgrade",
+    "te",
+    "trailer",
+    "proxy-authorization",
+    "proxy-connection",
+];
 
-    // Parse request to extract model and check if streaming
-    let chat_request: ChatCompletionRequest = match serde_json::from_str(&body) {
-        Ok(r) => r,
+/// Model-call paths whose timing feeds the fitter.
+fn is_model_call(path: &str) -> bool {
+    path.ends_with("/chat/completions")
+        || path.ends_with("/completions")
+        || path.ends_with("/messages")
+        || path.ends_with("/responses")
+        || path.contains(":generateContent")
+        || path.contains(":streamGenerateContent")
+        || path.ends_with("/converse")
+        || path.ends_with("/converse-stream")
+        || path.ends_with("/chat")
+        || path.ends_with("/api/generate")
+}
+
+/// Whether one SSE event / NDJSON line carries generated output.
+fn carries_output(event: &str) -> bool {
+    event.contains("\"delta\"")
+        || event.contains("\"content\"")
+        || event.contains("\"text\"")
+        || event.contains("\"response\"")
+}
+
+async fn forward(State(proxy): State<ProxyState>, req: Request) -> Response {
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("").to_string();
+    let headers = req.headers().clone();
+    let body = match axum::body::to_bytes(req.into_body(), usize::MAX).await {
+        Ok(b) => b,
         Err(e) => {
-            warn!("Failed to parse request: {}", e);
-            return (StatusCode::BAD_REQUEST, format!("Invalid request: {}", e)).into_response();
+            return (StatusCode::BAD_REQUEST, format!("Failed to read body: {e}")).into_response()
         }
     };
+    let json: Option<Value> = serde_json::from_slice(&body).ok();
+    let model_call = is_model_call(&path);
+    let model = json
+        .as_ref()
+        .and_then(|j| j.get("model"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| "unknown".into());
+    let streaming = json
+        .as_ref()
+        .and_then(|j| j.get("stream"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || path.contains("stream");
 
-    let is_streaming = chat_request.stream;
-    let model = chat_request.model.clone();
-    let input_tokens = chat_request.estimate_input_tokens();
-
-    info!(
-        request_id = %request_id,
-        model = %model,
-        streaming = is_streaming,
-        "Proxying chat completion request"
+    let mut url = format!(
+        "{}{}",
+        proxy.config.upstream_url.trim_end_matches('/'),
+        path
     );
-
-    // Forward to upstream
-    let upstream_url = format!("{}/v1/chat/completions", proxy.config.upstream_url);
-
-    let mut req_builder = proxy.client.post(&upstream_url).body(body);
-
-    // Copy relevant headers
-    if let Some(auth) = headers.get("authorization") {
-        req_builder = req_builder.header("authorization", auth);
-    } else if let Some(api_key) = &proxy.config.api_key {
-        req_builder = req_builder.header("authorization", format!("Bearer {}", api_key));
+    if !query.is_empty() {
+        url.push('?');
+        url.push_str(&query);
+    }
+    let mut rb = proxy.client.request(method.clone(), &url);
+    for (name, value) in headers.iter() {
+        if !HOP_BY_HOP.contains(&name.as_str()) {
+            rb = rb.header(name, value);
+        }
+    }
+    if let Some(key) = &proxy.config.api_key {
+        if path.ends_with("/messages") {
+            if !headers.contains_key("x-api-key") {
+                rb = rb.header("x-api-key", key);
+            }
+        } else if !headers.contains_key("authorization") {
+            rb = rb.header("authorization", format!("Bearer {key}"));
+        }
+    }
+    if !body.is_empty() {
+        rb = rb.body(body.clone());
     }
 
-    if let Some(content_type) = headers.get("content-type") {
-        req_builder = req_builder.header("content-type", content_type);
-    } else {
-        req_builder = req_builder.header("content-type", "application/json");
+    // The clock starts before the upstream call, so TTFT includes it.
+    let mut trace = TraceBuilder::new(request_id.clone(), model.clone(), streaming);
+    if model_call && path.ends_with("/chat/completions") {
+        if let Ok(r) = serde_json::from_slice::<ChatCompletionRequest>(&body) {
+            trace.set_input_tokens(r.estimate_input_tokens());
+        }
     }
+    info!(request_id = %request_id, %method, %path, model = %model, streaming, "proxying");
 
-    let response = match req_builder.send().await {
+    let upstream = match rb.send().await {
         Ok(r) => r,
         Err(e) => {
             warn!(request_id = %request_id, "Upstream request failed: {}", e);
-            return (StatusCode::BAD_GATEWAY, format!("Upstream error: {}", e)).into_response();
+            return (StatusCode::BAD_GATEWAY, format!("Upstream error: {e}")).into_response();
         }
     };
-
-    let status = response.status();
-    let mut trace_builder = TraceBuilder::new(request_id.clone(), model, is_streaming);
-    trace_builder.set_input_tokens(input_tokens);
-    trace_builder.set_status_code(status.as_u16());
-
-    if !status.is_success() {
-        let error_body = response.text().await.unwrap_or_default();
-        trace_builder.set_error(error_body.clone());
-        let trace = trace_builder.build();
-        proxy.collector.record(trace);
-        return (status, error_body).into_response();
-    }
-
-    if is_streaming {
-        // Handle streaming response with capture
-        let collector = proxy.collector.clone();
-        let stream = capture_streaming_response(response, trace_builder, collector);
-
-        Sse::new(stream).into_response()
-    } else {
-        // Handle non-streaming response
-        let body = response.text().await.unwrap_or_default();
-
-        // Try to extract output tokens from response
-        if let Ok(resp) = serde_json::from_str::<serde_json::Value>(&body) {
-            if let Some(usage) = resp.get("usage") {
-                if let Some(output) = usage.get("completion_tokens").and_then(|v| v.as_u64()) {
-                    for _ in 0..output {
-                        trace_builder.token_received();
-                    }
-                }
+    let status = upstream.status();
+    trace.set_status_code(status.as_u16());
+    let mut resp_headers = HeaderMap::new();
+    for (name, value) in upstream.headers() {
+        if !HOP_BY_HOP.contains(&name.as_str()) {
+            if let Ok(n) = HeaderName::from_bytes(name.as_str().as_bytes()) {
+                resp_headers.insert(n, value.clone());
             }
         }
-
-        let trace = trace_builder.build();
-        proxy.collector.record(trace);
-
-        Response::builder()
-            .status(status)
-            .header("content-type", "application/json")
-            .body(Body::from(body))
-            .unwrap()
     }
-}
-
-/// Handle messages (Anthropic format) - similar to chat completions
-async fn handle_messages(
-    State(proxy): State<ProxyState>,
-    headers: HeaderMap,
-    body: String,
-) -> Response {
-    let request_id = uuid::Uuid::new_v4().to_string();
-
-    // Parse to check streaming
-    let request_json: serde_json::Value = match serde_json::from_str(&body) {
-        Ok(r) => r,
-        Err(e) => {
-            warn!("Failed to parse request: {}", e);
-            return (StatusCode::BAD_REQUEST, format!("Invalid request: {}", e)).into_response();
-        }
-    };
-
-    let is_streaming = request_json
-        .get("stream")
-        .and_then(|v| v.as_bool())
+    let content_type = upstream
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let event_stream = content_type
+        .as_deref()
+        .map(|c| c.contains("event-stream") || c.contains("ndjson"))
         .unwrap_or(false);
-    let model = request_json
-        .get("model")
-        .and_then(|v| v.as_str())
-        .unwrap_or("unknown")
-        .to_string();
 
-    info!(
-        request_id = %request_id,
-        model = %model,
-        streaming = is_streaming,
-        "Proxying messages request"
-    );
-
-    // Forward to upstream
-    let upstream_url = format!("{}/v1/messages", proxy.config.upstream_url);
-
-    let mut req_builder = proxy.client.post(&upstream_url).body(body);
-
-    // Copy relevant headers
-    for (name, value) in headers.iter() {
-        if name.as_str().starts_with("x-api-key")
-            || name.as_str() == "anthropic-version"
-            || name.as_str() == "content-type"
-        {
-            req_builder = req_builder.header(name, value);
-        }
-    }
-
-    if let Some(api_key) = &proxy.config.api_key {
-        req_builder = req_builder.header("x-api-key", api_key);
-    }
-
-    let response = match req_builder.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            warn!(request_id = %request_id, "Upstream request failed: {}", e);
-            return (StatusCode::BAD_GATEWAY, format!("Upstream error: {}", e)).into_response();
-        }
+    let mut exchange = Exchange {
+        method: method.to_string(),
+        path: path.clone(),
+        query,
+        request: Exchange::request_value(&body),
+        status: status.as_u16(),
+        content_type: content_type.clone(),
+        response: None,
+        response_base64: None,
+        ttft_ms: None,
+        duration_ms: None,
+        timestamp: Some(chrono::Utc::now().to_rfc3339()),
     };
 
-    let status = response.status();
-    let mut trace_builder = TraceBuilder::new(request_id, model, is_streaming);
-    trace_builder.set_status_code(status.as_u16());
-
-    if !status.is_success() {
-        let error_body = response.text().await.unwrap_or_default();
-        trace_builder.set_error(error_body.clone());
-        let trace = trace_builder.build();
-        proxy.collector.record(trace);
-        return (status, error_body).into_response();
-    }
-
-    if is_streaming {
-        let collector = proxy.collector.clone();
-        let stream = capture_streaming_response(response, trace_builder, collector);
-        Sse::new(stream).into_response()
-    } else {
-        let body = response.text().await.unwrap_or_default();
-        let trace = trace_builder.build();
-        proxy.collector.record(trace);
-
-        Response::builder()
-            .status(status)
-            .header("content-type", "application/json")
-            .body(Body::from(body))
-            .unwrap()
-    }
-}
-
-/// Capture streaming response and measure ITL
-fn capture_streaming_response(
-    response: reqwest::Response,
-    mut trace_builder: TraceBuilder,
-    collector: Arc<TraceCollector>,
-) -> impl Stream<Item = Result<Event, std::convert::Infallible>> {
-    async_stream::stream! {
-        let mut stream = response.bytes_stream();
-        let mut buffer = String::new();
-
-        while let Some(chunk_result) = stream.next().await {
-            match chunk_result {
+    let proxy2 = proxy.clone();
+    let out = async_stream::stream! {
+        let started = std::time::Instant::now();
+        let mut first: Option<f64> = None;
+        let mut all: Vec<u8> = Vec::new();
+        let mut pending = String::new();
+        let mut usage_tokens: Option<u32> = None;
+        let mut stream = upstream.bytes_stream();
+        let mut error: Option<String> = None;
+        while let Some(chunk) = stream.next().await {
+            match chunk {
                 Ok(chunk) => {
-                    let chunk_str = String::from_utf8_lossy(&chunk);
-                    buffer.push_str(&chunk_str);
-
-                    // Parse SSE events from buffer
-                    while let Some(event_end) = buffer.find("\n\n") {
-                        let event_str = buffer[..event_end].to_string();
-                        buffer = buffer[event_end + 2..].to_string();
-
-                        // Check for content in the event
-                        if event_str.contains("\"content\"") || event_str.contains("\"text\"") {
-                            trace_builder.token_received();
-                        }
-
-                        // Check for [DONE] marker
-                        if event_str.contains("[DONE]") || event_str.contains("message_stop") {
-                            break;
-                        }
-
-                        // Forward the event
-                        for line in event_str.lines() {
-                            if let Some(data) = line.strip_prefix("data: ") {
-                                yield Ok(Event::default().data(data));
+                    if first.is_none() {
+                        first = Some(started.elapsed().as_secs_f64() * 1000.0);
+                    }
+                    all.extend_from_slice(&chunk);
+                    if model_call && streaming && event_stream && status.is_success() {
+                        pending.push_str(&String::from_utf8_lossy(&chunk));
+                        // SSE events end with a blank line, NDJSON records with a newline.
+                        let sep = if pending.contains("\n\n") || !pending.contains('\n') { "\n\n" } else { "\n" };
+                        while let Some(end) = pending.find(sep) {
+                            let ev: String = pending.drain(..end + sep.len()).collect();
+                            if carries_output(&ev) {
+                                trace.token_received();
                             }
                         }
                     }
+                    yield Ok::<Bytes, std::io::Error>(chunk);
                 }
                 Err(e) => {
-                    warn!("Stream error: {}", e);
-                    trace_builder.set_error(e.to_string());
+                    warn!("Upstream stream error: {e}");
+                    error = Some(e.to_string());
                     break;
                 }
             }
         }
-
-        // Record final trace
-        let trace = trace_builder.build();
-        collector.record(trace);
-
-        // Send [DONE] if not already sent
-        yield Ok(Event::default().data("[DONE]"));
-    }
-}
-
-/// Passthrough handler for other endpoints
-async fn handle_passthrough(
-    State(proxy): State<ProxyState>,
-    headers: HeaderMap,
-    req: Request,
-) -> Response {
-    let path = req.uri().path().to_string();
-    let method = req.method().clone();
-
-    let upstream_url = format!("{}{}", proxy.config.upstream_url, path);
-
-    let body = match axum::body::to_bytes(req.into_body(), usize::MAX).await {
-        Ok(b) => b,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                format!("Failed to read body: {}", e),
-            )
-                .into_response();
+        if !status.is_success() {
+            error = Some(String::from_utf8_lossy(&all).into_owned());
+        } else if !streaming {
+            usage_tokens = output_tokens_from(&all);
+        }
+        if let Some(e) = error {
+            trace.set_error(e);
+        }
+        if let Some(n) = usage_tokens {
+            trace.set_output_tokens(n);
+        }
+        if model_call {
+            proxy2.collector.record(trace.build());
+        }
+        if let Some(rec) = &proxy2.recorder {
+            exchange.set_response(&all);
+            exchange.ttft_ms = first;
+            exchange.duration_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
+            rec.write(&exchange);
         }
     };
+    let mut resp = Response::new(Body::from_stream(out));
+    *resp.status_mut() = status;
+    *resp.headers_mut() = resp_headers;
+    resp
+}
 
-    let mut req_builder = proxy.client.request(method, &upstream_url);
-
-    // Copy headers
-    for (name, value) in headers.iter() {
-        req_builder = req_builder.header(name, value);
-    }
-
-    if !body.is_empty() {
-        req_builder = req_builder.body(body);
-    }
-
-    match req_builder.send().await {
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Response::builder()
-                .status(status)
-                .body(Body::from(body))
-                .unwrap()
-        }
-        Err(e) => (StatusCode::BAD_GATEWAY, format!("Upstream error: {}", e)).into_response(),
-    }
+/// Output token count from a non-streamed response's usage block (OpenAI,
+/// Anthropic, Gemini, Bedrock, Cohere and Ollama spellings).
+fn output_tokens_from(body: &[u8]) -> Option<u32> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let usage = v
+        .get("usage")
+        .or_else(|| v.get("usageMetadata"))
+        .or_else(|| v.pointer("/meta/billed_units"))
+        .unwrap_or(&v);
+    [
+        "completion_tokens",
+        "output_tokens",
+        "candidatesTokenCount",
+        "outputTokens",
+        "eval_count",
+    ]
+    .iter()
+    .find_map(|k| usage.get(*k).and_then(Value::as_u64))
+    .map(|n| n as u32)
 }
 
 /// Get captured traces
 async fn get_traces(State(proxy): State<ProxyState>) -> Response {
     let dataset = proxy.collector.to_dataset();
     let json = serde_json::to_string_pretty(&dataset).unwrap_or_default();
-
     Response::builder()
         .status(StatusCode::OK)
         .header("content-type", "application/json")
@@ -381,5 +323,28 @@ async fn flush_traces(State(proxy): State<ProxyState>) -> Response {
             format!("Flush failed: {}", e),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_spellings() {
+        assert_eq!(
+            output_tokens_from(br#"{"usage":{"completion_tokens":7}}"#),
+            Some(7)
+        );
+        assert_eq!(
+            output_tokens_from(br#"{"usage":{"output_tokens":3}}"#),
+            Some(3)
+        );
+        assert_eq!(
+            output_tokens_from(br#"{"usageMetadata":{"candidatesTokenCount":4}}"#),
+            Some(4)
+        );
+        assert_eq!(output_tokens_from(br#"{"eval_count":9}"#), Some(9));
+        assert_eq!(output_tokens_from(b"not json"), None);
     }
 }
