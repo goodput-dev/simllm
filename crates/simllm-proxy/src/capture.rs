@@ -138,6 +138,12 @@ impl TraceBuilder {
         self.input_tokens = Some(tokens);
     }
 
+    /// Set the output token count (from a usage block), replacing the count
+    /// of streamed chunks
+    pub fn set_output_tokens(&mut self, tokens: u32) {
+        self.output_tokens = tokens;
+    }
+
     /// Set status code
     pub fn set_status_code(&mut self, code: u16) {
         self.status_code = Some(code);

@@ -58,6 +58,7 @@ pub struct Extras {
     windows: Mutex<HashMap<String, Window>>,
     pub fixtures: Fixtures,
     pub genai: Option<Arc<dyn RecordSink>>,
+    pub replay: Option<Arc<super::replay::Replay>>,
     pub responses: Mutex<BTreeMap<String, Value>>,
     pub files: Mutex<BTreeMap<String, StoredFile>>,
     pub batches: Mutex<BTreeMap<String, Value>>,
@@ -78,10 +79,17 @@ impl Extras {
             windows: Mutex::new(HashMap::new()),
             fixtures,
             genai,
+            replay: None,
             responses: Mutex::new(BTreeMap::new()),
             files: Mutex::new(BTreeMap::new()),
             batches: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// Answer recorded requests from this recording (`--replay`).
+    pub fn with_replay(mut self, replay: super::replay::Replay) -> Self {
+        self.replay = Some(Arc::new(replay));
+        self
     }
 
     /// Count this request against the profile's per-minute window. `Err(secs)`

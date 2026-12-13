@@ -19,6 +19,10 @@ pub struct ProxyConfig {
 
     /// API key to pass to upstream (if any)
     pub api_key: Option<String>,
+
+    /// Append every request/response exchange to this JSON Lines file, for
+    /// `simllm serve --replay`
+    pub record: Option<PathBuf>,
 }
 
 /// Where to output captured traces
@@ -42,6 +46,7 @@ impl Default for ProxyConfig {
             trace_output: TraceOutput::Memory,
             capture_streaming: true,
             api_key: None,
+            record: None,
         }
     }
 }
