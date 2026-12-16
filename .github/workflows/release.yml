@@ -161,7 +161,7 @@ jobs:
             type=ref,event=pr
             type=sha,enable=${{ env.PUBLISH != 'true' }}
       - name: Build (and push on a tag)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/Dockerfile.release
