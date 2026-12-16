@@ -54,7 +54,7 @@ jobs:
             --storage "$RUNNER_TEMP/simllm" > "$RUNNER_TEMP/simllm.log" 2>&1 &
           for _ in $(seq 50); do curl -fs 127.0.0.1:8080/health && exit 0; sleep 0.2; done
           cat "$RUNNER_TEMP/simllm.log"; exit 1
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: OpenAI and Anthropic SDKs
