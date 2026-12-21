@@ -64,6 +64,20 @@ profiles:
       output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
     errors:
       timeout: { base_prob: 1.0 }
+  # Note: the 504 arrives after the 5 ms TTFT, and SDKs and gateways retry 5xx
+  # with backoff, so set max_retries=0 (or a low count) when you use `timeout`.
+
+  # Every request hangs for 10 minutes before the 504, so the client's own read
+  # timeout fires first. Use it to test client and gateway timeouts.
+  - name: hang
+    protocol: openai
+    latency:
+      ttft_ms: { dist: normal_pos, mean: 5, jitter_pct: 0 }
+      itl_ms: { dist: normal_pos, mean: 1, jitter_pct: 0 }
+    tokens:
+      output_len_tokens: { dist: negbin, mean: 20, dispersion: 0.5 }
+    errors:
+      timeout: { base_prob: 1.0, hang_ms: 600000 }
 
   # Every stream stops part-way: no finish_reason chunk before [DONE].
   - name: aborts

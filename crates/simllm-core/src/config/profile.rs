@@ -252,6 +252,11 @@ pub struct TimeoutConfig {
     pub base_prob: f64,
     #[serde(default)]
     pub when: Option<String>,
+    /// When set, a timed-out request holds the connection open this many
+    /// milliseconds (after the TTFT) before the 504 is sent, so the client's
+    /// own read timeout fires first. Unset: the 504 is sent right after the TTFT.
+    #[serde(default)]
+    pub hang_ms: Option<f64>,
 }
 
 /// Quality degradation configuration
