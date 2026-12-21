@@ -337,3 +337,216 @@ struct TokenStats {
     p95: u64,
     p99: u64,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok_result(
+        ttft_ms: Option<u64>,
+        total_latency_ms: u64,
+        tokens_received: u32,
+    ) -> RequestResult {
+        RequestResult {
+            request_id: "req-ok".to_string(),
+            success: true,
+            status_code: Some(200),
+            error: None,
+            ttft_ms,
+            total_latency_ms,
+            tokens_received,
+            timestamp: chrono::Utc::now(),
+        }
+    }
+
+    fn err_result(status_code: Option<u16>, error: Option<&str>) -> RequestResult {
+        RequestResult {
+            request_id: "req-err".to_string(),
+            success: false,
+            status_code,
+            error: error.map(str::to_string),
+            ttft_ms: None,
+            total_latency_ms: 0,
+            tokens_received: 0,
+            timestamp: chrono::Utc::now(),
+        }
+    }
+
+    fn assert_within(actual: f64, expected: f64, tolerance: f64) {
+        assert!(
+            (actual - expected).abs() <= tolerance,
+            "expected {expected} ± {tolerance}, got {actual}"
+        );
+    }
+
+    #[test]
+    fn empty_collector_defaults() {
+        let results = BenchmarkResults::new();
+
+        assert_eq!(results.total_requests(), 0);
+        assert_eq!(results.success_count(), 0);
+        assert_eq!(results.failure_count(), 0);
+        assert_within(results.success_rate(), 100.0, f64::EPSILON);
+        assert!(results.error_breakdown().is_empty());
+        assert_within(results.ttft_percentile(50.0), 0.0, f64::EPSILON);
+        assert_within(results.latency_percentile(50.0), 0.0, f64::EPSILON);
+        assert_eq!(results.tokens_percentile(50.0), 0);
+        assert_within(results.current_rps(), 0.0, f64::EPSILON);
+        assert_within(results.average_rps(), 0.0, f64::EPSILON);
+        assert!(results.rps_samples().is_empty());
+        assert!(results.server_metrics().is_none());
+
+        let default_results = BenchmarkResults::default();
+        assert_eq!(default_results.total_requests(), 0);
+        assert_within(default_results.success_rate(), 100.0, f64::EPSILON);
+    }
+
+    #[test]
+    fn mixed_successes_and_failures() {
+        let mut results = BenchmarkResults::new();
+
+        for _ in 0..3 {
+            results.record_result(&ok_result(Some(100), 300, 40));
+        }
+        results.record_result(&err_result(Some(500), Some("HTTP 500")));
+
+        assert_eq!(results.total_requests(), 4);
+        assert_eq!(results.success_count(), 3);
+        assert_eq!(results.failure_count(), 1);
+        assert_within(results.success_rate(), 75.0, f64::EPSILON);
+
+        results.record_result(&err_result(Some(503), Some("HTTP 503")));
+
+        assert_eq!(results.total_requests(), 5);
+        assert_eq!(results.success_count(), 3);
+        assert_eq!(results.failure_count(), 2);
+        assert_within(results.success_rate(), 60.0, 1e-9);
+    }
+
+    #[test]
+    fn error_bucketing_and_accumulation() {
+        let mut results = BenchmarkResults::new();
+
+        // status_code takes precedence even when error text mentions timeout/connection
+        results.record_result(&err_result(
+            Some(429),
+            Some("request timeout on connection"),
+        ));
+        results.record_result(&err_result(Some(429), None));
+        results.record_result(&err_result(None, Some("request timeout after 120s")));
+        results.record_result(&err_result(None, Some("connection timeout")));
+        results.record_result(&err_result(None, Some("connection refused")));
+        results.record_result(&err_result(None, Some("unexpected EOF while reading body")));
+        results.record_result(&err_result(None, None));
+
+        assert_eq!(results.total_requests(), 7);
+        assert_eq!(results.success_count(), 0);
+        assert_eq!(results.failure_count(), 7);
+        assert_within(results.success_rate(), 0.0, f64::EPSILON);
+
+        let errors = results.error_breakdown();
+        assert_eq!(errors.len(), 5);
+        assert_eq!(errors.get("HTTP 429"), Some(&2));
+        assert_eq!(errors.get("Timeout"), Some(&2));
+        assert_eq!(errors.get("Connection"), Some(&1));
+        assert_eq!(errors.get("Other"), Some(&1));
+        assert_eq!(errors.get("Unknown"), Some(&1));
+    }
+
+    #[test]
+    fn percentiles_convert_microseconds_to_milliseconds() {
+        let mut results = BenchmarkResults::new();
+
+        for i in 1..=100u64 {
+            results.record_result(&ok_result(Some(i * 10), i * 20, (i * 5) as u32));
+        }
+
+        // Histogram::new(3) preserves 3 significant digits (~0.1% relative precision)
+        assert_within(results.ttft_percentile(50.0), 500.0, 1.0);
+        assert_within(results.ttft_percentile(95.0), 950.0, 2.0);
+        assert_within(results.ttft_percentile(99.0), 990.0, 2.0);
+
+        assert_within(results.latency_percentile(50.0), 1000.0, 2.0);
+        assert_within(results.latency_percentile(95.0), 1900.0, 4.0);
+        assert_within(results.latency_percentile(99.0), 1980.0, 4.0);
+
+        assert_eq!(results.tokens_percentile(50.0), 250);
+        assert_eq!(results.tokens_percentile(95.0), 475);
+        assert_eq!(results.tokens_percentile(99.0), 495);
+    }
+
+    #[test]
+    fn missing_ttft_and_failed_requests_excluded_from_histograms() {
+        let mut results = BenchmarkResults::new();
+
+        // One success with TTFT, five successes without TTFT
+        results.record_result(&ok_result(Some(250), 600, 80));
+        for _ in 0..5 {
+            results.record_result(&ok_result(None, 600, 80));
+        }
+
+        // Failed requests carrying non-zero timings/tokens must not affect histograms
+        for _ in 0..5 {
+            results.record_result(&RequestResult {
+                request_id: "req-stream-err".to_string(),
+                success: false,
+                status_code: Some(200),
+                error: Some("Stream error: reset".to_string()),
+                ttft_ms: Some(9_000),
+                total_latency_ms: 12_000,
+                tokens_received: 999,
+                timestamp: chrono::Utc::now(),
+            });
+        }
+
+        assert_within(results.ttft_percentile(50.0), 250.0, 1.0);
+        assert_within(results.ttft_percentile(99.0), 250.0, 1.0);
+        assert_within(results.latency_percentile(50.0), 600.0, 1.0);
+        assert_within(results.latency_percentile(99.0), 600.0, 1.0);
+        assert_eq!(results.tokens_percentile(50.0), 80);
+        assert_eq!(results.tokens_percentile(99.0), 80);
+
+        // Collector with only ttft_ms: None successes still records latency and tokens
+        let mut no_ttft = BenchmarkResults::new();
+        no_ttft.record_result(&ok_result(None, 300, 42));
+        assert_within(no_ttft.ttft_percentile(99.0), 0.0, f64::EPSILON);
+        assert_within(no_ttft.latency_percentile(50.0), 300.0, 1.0);
+        assert_eq!(no_ttft.tokens_percentile(50.0), 42);
+    }
+
+    #[test]
+    fn export_json_round_trip() {
+        let mut results = BenchmarkResults::new();
+
+        for _ in 0..3 {
+            results.record_result(&ok_result(Some(120), 400, 50));
+        }
+        results.record_result(&err_result(Some(429), Some("HTTP 429")));
+        results.record_result(&err_result(None, Some("request timeout")));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("results.json");
+        results.export_json(&path).unwrap();
+
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&raw).unwrap();
+
+        assert_eq!(json["total_requests"], 5);
+        assert_eq!(json["success_count"], 3);
+        assert_eq!(json["failure_count"], 2);
+        assert_within(json["success_rate"].as_f64().unwrap(), 60.0, 1e-9);
+        assert_within(json["ttft"]["p50_ms"].as_f64().unwrap(), 120.0, 1.0);
+        assert_within(
+            json["total_latency"]["p50_ms"].as_f64().unwrap(),
+            400.0,
+            1.0,
+        );
+        assert_eq!(json["tokens"]["p50"], 50);
+
+        let errors = json["errors"].as_object().unwrap();
+        assert_eq!(errors.len(), 2);
+        assert_eq!(errors.get("HTTP 429").and_then(|v| v.as_u64()), Some(1));
+        assert_eq!(errors.get("Timeout").and_then(|v| v.as_u64()), Some(1));
+        assert!(json.get("server").is_none());
+    }
+}
