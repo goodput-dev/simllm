@@ -256,6 +256,7 @@ errors:
 | `http.400` … `http.529` | Any of 400, 401, 403, 404, 502, 503, 504, 529, same shape |
 | `timeout.base_prob` | Timeout probability |
 | `timeout.when` | Optional condition string |
+| `timeout.hang_ms` | Optional: hold a timed-out request this many ms before the 504, so the client's own timeout fires first |
 
 ### profiles[].aliases, context_window, caching, rate_limits, reasoning
 

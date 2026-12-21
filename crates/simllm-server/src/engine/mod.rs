@@ -448,7 +448,8 @@ impl Admitted {
     }
 
     /// Wait out the time to first token; fails with 504 when the profile's
-    /// timeout fires (after the wait, like a real upstream timeout).
+    /// timeout fires (after the wait, like a real upstream timeout). With
+    /// `errors.timeout.hang_ms` set, it first holds the request that long.
     pub async fn wait_first_token(&mut self) -> Result<f64, Fault> {
         let timing = TimingCalculator::with_signals(&self.profile, self.load.0, self.load.1);
         let ttft = timing.sample_ttft(&mut self.rng);
@@ -456,6 +457,15 @@ impl Admitted {
         sleep_ms(ttft).await;
         self.tracker.ttft_ms = ttft;
         if timeout {
+            let hang = self
+                .profile
+                .errors
+                .as_ref()
+                .and_then(|e| e.timeout.as_ref())
+                .and_then(|t| t.hang_ms);
+            if let Some(h) = hang {
+                sleep_ms(h).await;
+            }
             self.tracker.fail(504);
             return Err(Fault::injected(504));
         }

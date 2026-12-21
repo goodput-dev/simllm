@@ -146,7 +146,7 @@ simllm stands in for real providers wherever the other tools need an upstream: p
 - **APIs:** [endpoint and dialect support](docs/endpoints.md), [fixtures](docs/fixtures.md), [record and replay](docs/replay.md).
 - **Configuration:** [`simllm.example.yaml`](simllm.example.yaml) is a minimal annotated config; [`examples/demo/`](examples/demo/) has the five demo profiles, a LiteLLM config and traffic configs. Reference: [provider profiles](docs/provider-profiles.md), [bot types](docs/bot-types.md), [config schema](documentation/docs/reference/config-schema.md).
 - **Docs site:** [simllm.goodput.dev/docs](https://simllm.goodput.dev/docs/): install, testing with SDKs, CI, fault injection, traffic and bench, metrics, API and CLI reference.
-- **Tests and CI:** [`examples/ci/simllm.yaml`](examples/ci/simllm.yaml) has one fast, seeded profile per failure mode (`fast`, `always-429`, `always-500`, `flaky`, `timeout`, `aborts`, `refuses`, `slow`); the container image ships it as `/etc/simllm/ci.yaml` (`SIMLLM_CONFIG=/etc/simllm/ci.yaml`).
+- **Tests and CI:** [`examples/ci/simllm.yaml`](examples/ci/simllm.yaml) has one fast, seeded profile per failure mode (`fast`, `always-429`, `always-500`, `flaky`, `timeout`, `hang`, `aborts`, `refuses`, `slow`); the container image ships it as `/etc/simllm/ci.yaml` (`SIMLLM_CONFIG=/etc/simllm/ci.yaml`).
 - **Install:** [installation](documentation/docs/getting-started/installation.md) (release archives, building from source).
 - **Gateways:** [gateway integration](docs/gateway-integration.md), [traffic generator and LiteLLM demo stack](docs/traffic-and-demo.md).
 - **Operations:** [observability](docs/observability.md), [deployment](docs/deployment.md), [API reference](documentation/docs/api/index.md).

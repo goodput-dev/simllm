@@ -64,6 +64,19 @@ errors:
 
 Timeout is evaluated **after TTFT is sampled**. If `when` is set (only the form `"ttft_ms > N"` is supported), the timeout can only fire when the sampled TTFT exceeds `N`; otherwise it never fires for that request. When triggered it maps to **HTTP 504 (Gateway Timeout)**.
 
+The 504 is sent as soon as the TTFT has passed. Most clients retry it: the OpenAI and Anthropic SDKs retry 5xx responses with exponential backoff, and a gateway in front of them may retry again, so a test against an always-timeout profile can spend minutes retrying. Set the client's retry count to 0 (for example `max_retries=0`) in such tests.
+
+To test the client's own read timeout instead, set `hang_ms`. A timed-out request then holds the connection open for that many milliseconds before the 504 is sent, so a client with a shorter timeout gives up first:
+
+```yaml
+errors:
+  timeout:
+    base_prob: 1.0
+    hang_ms: 600000             # hold for 10 minutes, then 504
+```
+
+`examples/ci/simllm.yaml` has both: the `timeout` profile (fast 504) and the `hang` profile (`hang_ms: 600000`).
+
 ### Evaluation order
 
 Per request, off the single RNG stream:
@@ -219,5 +232,5 @@ profiles:
 
 1. **Status codes are 429 / 500 / 504** — no 502/503 modeling.
 2. **Errors are stateless** — no per-client quota tracking or guaranteed sequences.
-3. **Timeouts are simulated** — a sampled delay then a 504, not a real TCP timeout.
+3. **Timeouts are simulated** — a sampled delay (plus `hang_ms` if set) then a 504, not a real TCP timeout.
 4. **Drift applies only to 429** — 500 and timeout use `base_prob` alone.
