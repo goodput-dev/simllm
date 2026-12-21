@@ -169,6 +169,12 @@ pytest conformance
 
 `scripts/screenshots/run.sh` regenerates the images in `docs/assets/` from real runs (it needs `tmux` and a headless Chromium).
 
+### Releasing
+
+1. Move the `[Unreleased]` entries in [CHANGELOG.md](CHANGELOG.md) under a new `## [X.Y.Z] - YYYY-MM-DD` heading and bump the crate versions.
+2. Tag `vX.Y.Z` on main and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+3. The release workflow builds, signs and publishes; the GitHub Release notes are that CHANGELOG.md section. If the section is missing, the release job fails.
+
 ## Contributing, security, licence
 
 Issues and pull requests are welcome; run the three commands above before opening one. Report security problems privately through GitHub's "Report a vulnerability", not in a public issue (see [SECURITY.md](SECURITY.md)).
