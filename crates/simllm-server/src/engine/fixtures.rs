@@ -325,4 +325,29 @@ mod tests {
         .unwrap();
         assert_eq!(b.len(), 2);
     }
+
+    /// Every YAML example in the fixtures guide must load (#97).
+    #[test]
+    fn documented_examples_parse() {
+        for (name, doc) in [
+            (
+                "docs/fixtures.md",
+                include_str!("../../../../docs/fixtures.md"),
+            ),
+            (
+                "documentation/docs/guides/fixtures.md",
+                include_str!("../../../../documentation/docs/guides/fixtures.md"),
+            ),
+        ] {
+            let mut found = 0;
+            for block in doc.split("```yaml\n").skip(1) {
+                let yaml = block.split("```").next().unwrap();
+                let parsed = Fixtures::parse(yaml)
+                    .unwrap_or_else(|e| panic!("{name}: example {found} does not parse: {e}"));
+                assert!(!parsed.is_empty(), "{name}: example {found} is empty");
+                found += 1;
+            }
+            assert!(found > 0, "{name}: no yaml examples found");
+        }
+    }
 }
