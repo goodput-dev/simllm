@@ -22,6 +22,8 @@ fixtures:
       - content: "Third time lucky."
 ```
 
+The list can also sit at the top level of the file, without the `fixtures:` key. An empty file, or `fixtures: []`, loads no fixtures.
+
 Fixtures apply to every text-generation endpoint and dialect: OpenAI chat, completions and responses, Anthropic messages, Gemini, Bedrock, Cohere, Azure and Ollama. Each dialect renders the canned answer in its own format, with its own streaming events. The latency profile still paces the answer, and usage is counted from the canned text.
 
 ## Matchers
