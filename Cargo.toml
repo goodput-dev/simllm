@@ -54,7 +54,7 @@ metrics-exporter-prometheus = "0.18"
 
 # Encodings used by the synthetic endpoints (base64 embeddings/images,
 # AWS event-stream CRCs, PNG compression)
-base64 = "0.22"
+base64 = "0.23"
 crc32fast = "1"
 flate2 = "1"
 
