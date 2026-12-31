@@ -46,7 +46,7 @@ rand_chacha = "0.10"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 opentelemetry = { version = "0.32", features = ["metrics"] }
-opentelemetry_sdk = { version = "0.32", features = ["rt-tokio"] }
+opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
 opentelemetry-otlp = { version = "0.32", features = ["metrics", "grpc-tonic"] }
 tracing-opentelemetry = "0.33"
 metrics = "0.24"
