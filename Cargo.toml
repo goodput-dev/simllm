@@ -70,7 +70,7 @@ anyhow = "1.0"
 
 # Utilities
 uuid = { version = "1.17", features = ["v4"] }
-parking_lot = "0.12"
+parking_lot = "0.13"
 arc-swap = "1.7"
 mimalloc = "0.1"
 
