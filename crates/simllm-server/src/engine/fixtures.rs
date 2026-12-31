@@ -108,12 +108,27 @@ impl Fixtures {
     }
 
     pub fn parse(text: &str) -> anyhow::Result<Self> {
-        let file: File = match serde_yaml::from_str::<File>(text) {
-            Ok(f) if !f.fixtures.is_empty() => f,
-            _ => File {
-                fixtures: serde_yaml::from_str::<Vec<FixtureDef>>(text)?,
-            },
+        // Two layouts are accepted: a `fixtures:` key holding the list (the
+        // documented form) and a bare top-level list. Pick the layout from the
+        // document's shape and report that layout's own error, so a typo inside
+        // a `fixtures:` file isn't reported as "expected a sequence".
+        let shape: serde_yaml::Value = serde_yaml::from_str(text)?;
+        let defs: Vec<FixtureDef> = match shape {
+            serde_yaml::Value::Null => Vec::new(),
+            serde_yaml::Value::Sequence(_) => serde_yaml::from_str(text)?,
+            serde_yaml::Value::Mapping(ref m) => {
+                if !m.contains_key("fixtures") {
+                    anyhow::bail!(
+                        "expected a `fixtures:` key holding a list of fixtures, or a top-level list"
+                    );
+                }
+                serde_yaml::from_str::<File>(text)?.fixtures
+            }
+            _ => anyhow::bail!(
+                "expected a `fixtures:` key holding a list of fixtures, or a top-level list"
+            ),
         };
+        let file = File { fixtures: defs };
         let mut list = Vec::new();
         for (i, d) in file.fixtures.into_iter().enumerate() {
             let mut responses = d.responses;
@@ -324,5 +339,61 @@ mod tests {
         )
         .unwrap();
         assert_eq!(b.len(), 2);
+    }
+
+    /// The first ```yaml block of a markdown file.
+    fn yaml_block(md: &str) -> &str {
+        let start = md.find("```yaml\n").expect("no yaml block") + "```yaml\n".len();
+        let len = md[start..].find("```").expect("unterminated yaml block");
+        &md[start..start + len]
+    }
+
+    #[test]
+    fn documented_examples_load() {
+        for (name, md) in [
+            (
+                "docs/fixtures.md",
+                include_str!("../../../../docs/fixtures.md"),
+            ),
+            (
+                "documentation/docs/guides/fixtures.md",
+                include_str!("../../../../documentation/docs/guides/fixtures.md"),
+            ),
+        ] {
+            let f = Fixtures::parse(yaml_block(md))
+                .unwrap_or_else(|e| panic!("{name} example does not load: {e}"));
+            assert_eq!(f.len(), 3, "{name}");
+        }
+        let conformance = Fixtures::parse(include_str!("../../../../conformance/fixtures.yaml"))
+            .expect("conformance/fixtures.yaml does not load");
+        assert!(!conformance.is_empty());
+    }
+
+    #[test]
+    fn empty_files_load() {
+        assert!(Fixtures::parse("fixtures: []\n").unwrap().is_empty());
+        assert!(Fixtures::parse("fixtures:\n").unwrap().is_empty());
+        assert!(Fixtures::parse("").unwrap().is_empty());
+        assert!(Fixtures::parse("# nothing yet\n").unwrap().is_empty());
+    }
+
+    #[test]
+    fn wrapper_errors_name_the_real_problem() {
+        // A bad entry inside `fixtures:` used to fall through to the bare-list
+        // parser and come back as "expected a sequence".
+        let err = Fixtures::parse(
+            "fixtures:\n  - match: {contains: hi}\n    response: {error: {status: oops}}\n",
+        )
+        .err()
+        .expect("bad status should fail")
+        .to_string();
+        assert!(!err.contains("expected a sequence"), "{err}");
+        assert!(err.contains("status") || err.contains("u16"), "{err}");
+
+        let err = Fixtures::parse("fixture:\n  - response: {content: hi}\n")
+            .err()
+            .expect("misspelt key should fail")
+            .to_string();
+        assert!(err.contains("`fixtures:`"), "{err}");
     }
 }
