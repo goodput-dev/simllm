@@ -49,7 +49,7 @@ opentelemetry = { version = "0.32", features = ["metrics"] }
 opentelemetry_sdk = { version = "0.32", features = ["rt-tokio"] }
 opentelemetry-otlp = { version = "0.32", features = ["metrics", "grpc-tonic"] }
 tracing-opentelemetry = "0.33"
-metrics = "0.24"
+metrics = "0.25"
 metrics-exporter-prometheus = "0.18"
 
 # Encodings used by the synthetic endpoints (base64 embeddings/images,
